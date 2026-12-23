@@ -55,15 +55,15 @@ type Drill struct {
 
 // Variant is one way to perform the technique.
 type Variant struct {
-	ID       string     `yaml:"id" json:"id"`
-	Change   string     `yaml:"change" json:"change,omitempty"`
-	Requires []string   `yaml:"requires" json:"requires,omitempty"`
+	ID       string   `yaml:"id" json:"id"`
+	Change   string   `yaml:"change" json:"change,omitempty"`
+	Requires []string `yaml:"requires" json:"requires,omitempty"`
 	// Prepare is done by the agent itself, without starting a program, so that
 	// it does not look like part of the attack: [copy, from, to],
 	// [write, to, text] or [mkdir, to]. "to" is always inside {work}.
 	Prepare [][]string `yaml:"prepare" json:"prepare,omitempty"`
-	Creates  []string   `yaml:"creates" json:"creates,omitempty"`
-	Run      []string   `yaml:"run" json:"run"`
+	Creates []string   `yaml:"creates" json:"creates,omitempty"`
+	Run     []string   `yaml:"run" json:"run"`
 	// Exit is "zero" (default) or "any" for commands that are meant to fail,
 	// such as a connection to a closed port.
 	Exit    string   `yaml:"exit" json:"exit,omitempty"`
