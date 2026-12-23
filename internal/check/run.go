@@ -1,0 +1,489 @@
+package check
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
+)
+
+// Report is the result of one run. Its JSON form is stable within a schema.
+type Report struct {
+	Schema   int       `json:"schema"`
+	Version  string    `json:"version"`
+	Started  time.Time `json:"started"`
+	Finished time.Time `json:"finished"`
+	Approval string    `json:"approval"`
+	Hosts    []Host    `json:"hosts"`
+	Results  []Result  `json:"results"`
+}
+
+// Host is a machine that was tested, or not.
+type Host struct {
+	Target     string `json:"target"`
+	Hostname   string `json:"hostname,omitempty"`
+	ClockAhead string `json:"clock_ahead,omitempty"`
+	Error      string `json:"error,omitempty"`
+}
+
+// Result is one attempt and its answer.
+type Result struct {
+	Target     string           `json:"target"`
+	Drill      string           `json:"drill"`
+	Name       string           `json:"name"`
+	Techniques []string         `json:"techniques"`
+	Variant    string           `json:"variant"`
+	Change     string           `json:"change,omitempty"`
+	Lookalike  bool             `json:"lookalike,omitempty"`
+	Rule       string           `json:"rule"`
+	Status     Status           `json:"status"`
+	Diagnosis  *Diagnosis       `json:"diagnosis,omitempty"`
+	Chain      map[Step]Finding `json:"chain,omitempty"`
+	Seconds    *float64         `json:"seconds_to_alert,omitempty"`
+	KnownGap   string           `json:"known_gap,omitempty"`
+	Note       string           `json:"note,omitempty"`
+	Attempt    *agent.Result    `json:"attempt,omitempty"`
+}
+
+// Status is the answer in one word.
+type Status string
+
+const (
+	StatusDetected     Status = "detected"
+	StatusMissed       Status = "missed"
+	StatusQuiet        Status = "quiet"       // a look-alike raised no alert
+	StatusFalseAlarm   Status = "false-alarm" // a look-alike raised one
+	StatusInconclusive Status = "inconclusive"
+)
+
+// Runner runs a suite.
+type Runner struct {
+	Suite   *Suite
+	Scope   *scope.Scope
+	Drills  []*drill.Drill
+	SIEM    siem.SIEM
+	Self    []string // command that starts the agent on this machine
+	Version string
+	Poll    time.Duration
+	Log     func(format string, a ...any)
+}
+
+type attempt struct {
+	Result
+	token  string
+	source *drill.Drill
+	alerts []siem.Alert
+	events []siem.Event
+	log    []string
+}
+
+// maxSkew is how wrong an event time can be before it is reported.
+const maxSkew = time.Minute
+
+// Run performs all checks. It returns a report even if some could not be made.
+func (r *Runner) Run(ctx context.Context) (*Report, error) {
+	rep := &Report{Schema: 1, Version: r.Version, Started: time.Now().UTC(),
+		Approval: fmt.Sprintf("%s for %s, until %s", r.Scope.ApprovedBy, r.Scope.Owner, r.Scope.Expires.Format(time.DateOnly))}
+	byID := map[string]*drill.Drill{}
+	for _, d := range r.Drills {
+		byID[d.ID] = d
+	}
+	// Everything is checked before anything runs.
+	for _, c := range r.Suite.Checks {
+		d := byID[c.Drill]
+		if d == nil {
+			return nil, fmt.Errorf("there is no drill %q", c.Drill)
+		}
+		if err := r.Scope.AllowDrill(d); err != nil {
+			return nil, err
+		}
+	}
+	var all []*attempt
+	for _, t := range r.Suite.Targets {
+		as, s, h := r.target(ctx, t, byID)
+		rep.Hosts = append(rep.Hosts, h)
+		all = append(all, as...)
+		if s != nil {
+			defer s.close()
+			r.watch(ctx, as, s)
+		}
+	}
+	for _, a := range all {
+		r.gap(&a.Result)
+		rep.Results = append(rep.Results, a.Result)
+	}
+	rep.Finished = time.Now().UTC()
+	return rep, ctx.Err()
+}
+
+func newToken() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:]) // never fails since Go 1.24
+	return "pf" + hex.EncodeToString(b[:])
+}
+
+func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Drill) ([]*attempt, *session, Host) {
+	h := Host{Target: t.Name}
+	var as []*attempt
+	for _, c := range r.Suite.Checks {
+		if len(c.Targets) > 0 && !slices.Contains(c.Targets, t.Name) {
+			continue
+		}
+		d := byID[c.Drill]
+		for i, v := range slices.Concat(d.Attack, d.Lookalike) {
+			as = append(as, &attempt{token: newToken(), source: d, Result: Result{
+				Target: t.Name, Drill: d.ID, Name: d.Name, Techniques: d.Techniques, Variant: v.ID,
+				Change: v.Change, Lookalike: i >= len(d.Attack), Rule: c.Rule, Status: StatusInconclusive,
+			}})
+		}
+	}
+	fail := func(s *session, err error) ([]*attempt, *session, Host) {
+		if s != nil {
+			s.close()
+		}
+		h.Error = err.Error()
+		for _, a := range as {
+			a.Note = "nothing ran: " + h.Error
+		}
+		return as, nil, h
+	}
+	command := t.Agent
+	if len(command) == 0 {
+		command = slices.Clone(r.Self)
+		if t.HostLog != "" {
+			command = append(command, "--host-log", t.HostLog)
+		}
+		if slices.ContainsFunc(as, func(a *attempt) bool { return !a.source.Builtin }) {
+			command = append(command, "--allow-custom")
+		}
+	}
+	s, err := dial(ctx, command)
+	if err != nil {
+		return fail(nil, err)
+	}
+	h.Hostname = s.hello.Hostname
+	if s.ahead.Abs() > time.Second {
+		h.ClockAhead = s.ahead.Round(time.Second).String()
+	}
+	if err := r.Scope.AllowHost(s.hello.Hostname, s.hello.MachineID, time.Now()); err != nil {
+		return fail(s, err)
+	}
+	for _, l := range s.hello.Leftover {
+		if !l.OK {
+			return fail(s, fmt.Errorf("an earlier run left something behind, so nothing new was started: %s", strings.Join(l.Left, ", ")))
+		}
+	}
+	for i, a := range as {
+		r.Log("%s: %s/%s", t.Name, a.Drill, a.Variant)
+		step := &agent.Step{Token: a.token, Drill: a.Drill, Variant: a.Variant, Digest: a.source.Digest}
+		if !a.source.Builtin {
+			step.Source = a.source.Source
+		}
+		reply, err := s.ask(ctx, agent.Request{Step: step})
+		if err != nil || reply.Result == nil {
+			a.Note = fmt.Sprintf("the agent gave no result: %v", err)
+			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				for _, rest := range as[i:] {
+					rest.Note = "cancelled"
+				}
+				return as, s, h
+			}
+			continue
+		}
+		a.Attempt = reply.Result
+		if !a.Attempt.Cleanup.OK {
+			// Do not add more to a machine that could not be cleaned.
+			for _, rest := range as[i+1:] {
+				rest.Note = "not started, because the cleanup before it failed"
+			}
+			break
+		}
+	}
+	return as, s, h
+}
+
+func (a *attempt) ran() bool { return a.Attempt != nil && a.Attempt.Outcome == agent.Ran }
+
+// watch waits for the alerts of one machine and then explains the result.
+func (r *Runner) watch(ctx context.Context, all []*attempt, s *session) {
+	var as []*attempt
+	for _, a := range all {
+		if a.ran() {
+			as = append(as, a)
+		} else if a.Attempt != nil {
+			a.Chain = map[Step]Finding{Ran: {Broken, string(a.Attempt.Outcome) + ": " + a.Attempt.Reason}}
+			d := Diagnose(a.Chain)
+			a.Diagnosis, a.Note = &d, "nothing was tested"
+		}
+	}
+	if len(as) == 0 {
+		return
+	}
+	rules, ruleErr := map[string]*siem.Rule{}, map[string]error{}
+	for _, a := range as {
+		if _, ok := rules[a.Rule]; !ok {
+			rules[a.Rule], ruleErr[a.Rule] = r.SIEM.Rule(ctx, a.Rule)
+		}
+	}
+	alertErr := r.poll(ctx, as, rules)
+
+	r.Log("%s: explaining the results", as[0].Target)
+	var tokens []string
+	for _, a := range as {
+		tokens = append(tokens, a.token)
+	}
+	events, eventErr := r.SIEM.Events(ctx, tokens)
+	logErr := error(siem.ErrCannot)
+	var logs map[string]agent.Found
+	if s.hello.HostLog != "" {
+		var reply agent.Reply
+		reply, logErr = s.ask(ctx, agent.Request{Search: tokens})
+		logs = reply.Search
+	}
+	var delivered map[string][]map[string]any
+	deliveryErr := error(siem.ErrCannot)
+	if r.Suite.Delivery != nil {
+		delivered, deliveryErr = r.Suite.Delivery.Find(ctx, tokens)
+	}
+	for _, a := range as {
+		a.events, a.log = events[a.token], logs[a.token].Lines
+		a.Chain = map[Step]Finding{
+			Ran:       {State: OK},
+			Recorded:  seen(len(a.log), logErr, "in the machine's own log"),
+			Shipped:   seen(len(a.events), eventErr, "in the SIEM"),
+			Delivered: seen(len(delivered[a.token]), deliveryErr, "at the end of the line"),
+		}
+		r.explain(ctx, a, rules[a.Rule], ruleErr[a.Rule], alertErr, s.ahead)
+	}
+	r.judgeLookalikes(as)
+}
+
+func seen(n int, err error, where string) Finding {
+	switch {
+	case err != nil:
+		return Finding{Unknown, err.Error()}
+	case n == 0:
+		return Finding{Broken, "nothing " + where}
+	}
+	return Finding{OK, fmt.Sprintf("%d %s", n, where)}
+}
+
+// poll reads alerts until all expected ones are there or the time is over.
+// Look-alikes always need the full time: an alert could still come.
+func (r *Runner) poll(ctx context.Context, as []*attempt, rules map[string]*siem.Rule) error {
+	end := time.Now().Add(time.Duration(r.Suite.Wait))
+	var err error
+	for {
+		var tokens []string
+		waiting := false
+		for _, a := range as {
+			tokens = append(tokens, a.token)
+		}
+		var got map[string][]siem.Alert
+		got, err = r.SIEM.Alerts(ctx, tokens)
+		if err == nil {
+			for _, a := range as {
+				a.alerts = got[a.token]
+			}
+		} else {
+			r.Log("alerts could not be read, trying again: %v", err)
+		}
+		for _, a := range as {
+			if a.Lookalike || a.alert(rules[a.Rule]) == nil {
+				waiting = true
+			}
+		}
+		left := time.Until(end)
+		if !waiting || left <= 0 || ctx.Err() != nil {
+			return errors.Join(err, ctx.Err())
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(min(r.Poll, left)):
+		}
+	}
+}
+
+func (a *attempt) alert(r *siem.Rule) *siem.Alert {
+	for i := range a.alerts {
+		if r != nil && r.Is(a.alerts[i]) {
+			return &a.alerts[i]
+		}
+	}
+	return nil
+}
+
+func (r *Runner) explain(ctx context.Context, a *attempt, rule *siem.Rule, ruleErr, alertErr error, ahead time.Duration) {
+	c := a.Chain
+	c[RuleReady] = ready(rule, ruleErr)
+	c[OnTime] = onTime(a, rule, ahead)
+
+	al := a.alert(rule)
+	switch {
+	case al != nil:
+		c[Alerted] = Finding{State: OK}
+		if !al.Time.IsZero() {
+			// Both times are put on the clock of this machine. The SIEM's clock
+			// is taken as right.
+			sec := al.Time.Sub(a.Attempt.Started.Add(-ahead)).Seconds()
+			a.Seconds = &sec
+		}
+	case alertErr != nil:
+		c[Alerted] = Finding{Unknown, alertErr.Error()}
+	case rule != nil && rule.Untraceable != "":
+		c[Alerted] = Finding{Unknown, rule.Untraceable}
+	case ruleErr != nil && !errors.Is(ruleErr, siem.ErrNoRule) && !errors.Is(ruleErr, siem.ErrCannot):
+		c[Alerted] = Finding{Unknown, "the rule could not be read: " + ruleErr.Error()}
+	default:
+		f := Finding{Broken, "no alert of this rule within " + time.Duration(r.Suite.Wait).String()}
+		var others []string
+		for _, x := range a.alerts {
+			if !slices.Contains(others, x.RuleName) {
+				others = append(others, x.RuleName)
+			}
+		}
+		if len(others) > 0 {
+			f.Detail += ". Other rules raised one: " + strings.Join(others, ", ")
+		}
+		c[Alerted] = f
+	}
+	if al == nil && rule != nil && !a.Lookalike {
+		r.match(ctx, a, rule)
+	}
+	d := Diagnose(c)
+	a.Diagnosis = &d
+	a.Status = map[Verdict]Status{Detected: StatusDetected, Missed: StatusMissed}[d.Verdict]
+	if a.Status == "" {
+		a.Status = StatusInconclusive
+	}
+}
+
+func ready(rule *siem.Rule, err error) Finding {
+	switch {
+	case errors.Is(err, siem.ErrNoRule):
+		return Finding{Broken, "there is no such rule"}
+	case err != nil:
+		return Finding{Unknown, err.Error()}
+	case !rule.Enabled:
+		return Finding{Broken, "the rule is switched off"}
+	case rule.Problem != "":
+		return Finding{Broken, rule.Problem}
+	}
+	return Finding{OK, rule.Warning}
+}
+
+func onTime(a *attempt, rule *siem.Rule, ahead time.Duration) Finding {
+	f := Finding{State: Unknown}
+	for _, e := range a.events {
+		if e.Time.IsZero() {
+			continue
+		}
+		f.State = OK
+		started := a.Attempt.Started.Add(-ahead)
+		if off := e.Time.Sub(started); off.Abs() > maxSkew+time.Duration(a.Attempt.Took) {
+			return Finding{Broken, fmt.Sprintf("the event says %s, but the command ran at %s. A clock or a time zone is wrong",
+				e.Time.UTC().Format(time.DateTime), started.UTC().Format(time.DateTime))}
+		}
+		if late, ok := e.Late(); ok && rule != nil && rule.Lookback > 0 && late > rule.Lookback {
+			return Finding{Broken, fmt.Sprintf("the event arrived after %s, and the rule only looks back %s", late.Round(time.Second), rule.Lookback)}
+		}
+	}
+	return f
+}
+
+// match asks the SIEM whether the rule would fire for the event.
+func (r *Runner) match(ctx context.Context, a *attempt, rule *siem.Rule) {
+	m, err := r.SIEM.Match(ctx, rule, siem.Attempt{Token: a.token, Started: a.Attempt.Started, Events: a.events, HostLog: a.log})
+	switch {
+	case err != nil:
+		a.Chain[Matched] = Finding{Unknown, err.Error()}
+	case m.OK:
+		a.Chain[Parsed] = Finding{State: OK}
+		a.Chain[Matched] = Finding{OK, "the rule matches when the SIEM is asked to test it"}
+	default:
+		detail := m.Detail
+		if rule.Warning != "" {
+			detail += ". The rule warns: " + rule.Warning
+		}
+		a.Chain[Matched] = Finding{Broken, detail}
+		a.Chain[Parsed] = Finding{State: OK}
+		if len(m.MissingFields) > 0 {
+			a.Chain[Parsed] = Finding{Broken, "the rule needs " + strings.Join(m.MissingFields, ", ") + ", which the event does not have"}
+		}
+	}
+}
+
+// judgeLookalikes turns "no alert" into "quiet", but only if the event of the
+// look-alike could have been seen at all.
+func (r *Runner) judgeLookalikes(as []*attempt) {
+	for _, a := range as {
+		if !a.Lookalike {
+			continue
+		}
+		f := a.Chain[Alerted]
+		a.Diagnosis = nil
+		works := a.Chain[Shipped].State == OK || (a.Chain[Shipped].State == Unknown && slices.ContainsFunc(as, func(b *attempt) bool {
+			return b.Drill == a.Drill && b.Rule == a.Rule && b.Status == StatusDetected
+		}))
+		switch {
+		case f.State == OK:
+			a.Status = StatusFalseAlarm
+		case f.State == Broken && works && a.Chain[RuleReady].State != Broken:
+			a.Status = StatusQuiet
+			a.Chain[Alerted] = Finding{OK, "no alert, as it should be"}
+		default:
+			a.Status, a.Note = StatusInconclusive, "no alert, but it is not proven that one could have come"
+		}
+	}
+}
+
+func (r *Runner) gap(res *Result) {
+	if res.Status != StatusMissed && res.Status != StatusFalseAlarm {
+		return
+	}
+	for _, g := range r.Suite.KnownGaps {
+		if g.Drill == res.Drill && (g.Variant == "" || g.Variant == res.Variant) && time.Now().Before(g.Until.AddDate(0, 0, 1)) {
+			res.KnownGap = g.Reason
+		}
+	}
+}
+
+// Exit codes. The most serious one wins.
+const (
+	ExitOK           = 0
+	ExitGaps         = 1
+	ExitUsage        = 2
+	ExitInconclusive = 3
+	ExitCleanup      = 4
+)
+
+// ExitCode sums up a report.
+func (rep *Report) ExitCode() int {
+	code := ExitOK
+	if len(rep.Results) == 0 {
+		code = ExitInconclusive
+	}
+	for _, r := range rep.Results {
+		if r.Attempt != nil && !r.Attempt.Cleanup.OK {
+			return ExitCleanup
+		}
+		switch {
+		case r.Status == StatusInconclusive:
+			code = max(code, ExitInconclusive)
+		case (r.Status == StatusMissed || r.Status == StatusFalseAlarm) && r.KnownGap == "":
+			if code == ExitOK {
+				code = ExitGaps
+			}
+		}
+	}
+	return code
+}

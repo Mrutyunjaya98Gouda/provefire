@@ -1,3 +1,4 @@
 provefire
 *.test
 /dist/
+lab/.env

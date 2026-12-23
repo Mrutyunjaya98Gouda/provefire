@@ -1,0 +1,15 @@
+auditbeat.modules:
+  - module: auditd
+    socket_type: multicast
+    resolve_ids: false
+    include_raw_message: false
+processors:
+  - add_host_metadata: ~
+output.elasticsearch:
+  hosts: ["http://127.0.0.1:9200"]
+  username: elastic
+  password: "${ELASTIC_PASSWORD}"
+setup.ilm.enabled: false
+setup.template.settings: {index.number_of_replicas: 0}
+queue.mem.flush.timeout: 1s
+logging.level: warning

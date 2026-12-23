@@ -1,0 +1,368 @@
+// Package cli is the command line of ProveFire.
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
+)
+
+const usage = `ProveFire checks whether your security alerts really go off.
+
+  provefire lint PATH...               check drill files and print their sha256
+  provefire doctor SUITE               check permission, SIEM and rules, run nothing
+  provefire plan SUITE                 show every command, run nothing
+  provefire run [options] SUITE        run the drills and check the alerts
+  provefire diff BEFORE.json AFTER.json   compare two runs
+  provefire cleanup                    finish the cleanup of a run that was cut off
+  provefire agent [options]            started by "run" on the tested machine
+  provefire version
+
+Exit codes: 0 as expected, 1 missed alerts or false alarms, 2 wrong use,
+3 without an answer, 4 a cleanup failed.
+`
+
+// Env is what the program gets from the system.
+type Env struct {
+	Args     []string
+	In       io.Reader
+	Out, Err io.Writer
+	Getenv   func(string) string
+	Version  string
+	Builtin  []*drill.Drill
+	Self     string
+	Root     string
+}
+
+// Main runs one command and returns the exit code.
+func Main(e Env) int {
+	if len(e.Args) == 0 {
+		fmt.Fprint(e.Err, usage)
+		return check.ExitUsage
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+	commands := map[string]func(context.Context, []string) (int, error){
+		"lint": e.lint, "doctor": e.doctor, "plan": e.plan, "run": e.run, "diff": e.diff, "cleanup": e.cleanup, "agent": e.agent,
+		"version": func(context.Context, []string) (int, error) {
+			_, err := fmt.Fprintln(e.Out, e.Version)
+			return 0, err
+		},
+		"help": func(context.Context, []string) (int, error) {
+			_, err := fmt.Fprint(e.Out, usage)
+			return 0, err
+		},
+	}
+	name := strings.TrimLeft(e.Args[0], "-")
+	f, ok := commands[name]
+	if !ok {
+		fmt.Fprintf(e.Err, "unknown command %q\n\n%s", e.Args[0], usage)
+		return check.ExitUsage
+	}
+	code, err := f(ctx, e.Args[1:])
+	if err != nil {
+		fmt.Fprintln(e.Err, "provefire:", err)
+		if code == 0 {
+			code = check.ExitUsage
+		}
+	}
+	return code
+}
+
+func (e Env) flags(name string) *flag.FlagSet {
+	f := flag.NewFlagSet("provefire "+name, flag.ContinueOnError)
+	f.SetOutput(e.Err)
+	return f
+}
+
+func (e Env) lint(_ context.Context, args []string) (int, error) {
+	if len(args) == 0 {
+		return check.ExitUsage, errors.New("lint needs a file or a folder")
+	}
+	for _, p := range args {
+		ds, err := drill.LoadPath(p)
+		if err != nil {
+			return check.ExitUsage, err
+		}
+		for _, d := range ds {
+			fmt.Fprintf(e.Out, "%s  %s  (%s, %d attack variants, %d look-alikes)\n", d.Digest, d.ID, d.Risk, len(d.Attack), len(d.Lookalike))
+		}
+	}
+	return 0, nil
+}
+
+func (e Env) load(path string) (*check.Runner, error) {
+	s, err := check.LoadSuite(path)
+	if err != nil {
+		return nil, err
+	}
+	sc, err := scope.Load(s.Scope)
+	if err != nil {
+		return nil, err
+	}
+	drills := append([]*drill.Drill(nil), e.Builtin...)
+	seen := map[string]bool{}
+	for _, d := range drills {
+		seen[d.ID] = true
+	}
+	for _, p := range s.Drills {
+		ds, err := drill.LoadPath(p)
+		if err != nil {
+			return nil, err
+		}
+		for _, d := range ds {
+			if seen[d.ID] {
+				return nil, fmt.Errorf("%s: drill id %q is already taken", p, d.ID)
+			}
+			seen[d.ID] = true
+			drills = append(drills, d)
+		}
+	}
+	system, err := s.Connect(e.Getenv)
+	if err != nil {
+		return nil, err
+	}
+	return &check.Runner{Suite: s, Scope: sc, Drills: drills, SIEM: system, Self: []string{e.Self, "agent"},
+		Version: e.Version, Poll: 5 * time.Second, Log: func(f string, a ...any) { fmt.Fprintf(e.Err, f+"\n", a...) }}, nil
+}
+
+func one(args []string, what string) (string, error) {
+	if len(args) != 1 {
+		return "", fmt.Errorf("expected exactly one %s", what)
+	}
+	return args[0], nil
+}
+
+func (e Env) plan(_ context.Context, args []string) (int, error) {
+	p, err := one(args, "suite file")
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	r, err := e.load(p)
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	for _, c := range r.Suite.Checks {
+		found := false
+		for _, d := range r.Drills {
+			if d.ID != c.Drill {
+				continue
+			}
+			found = true
+			if err := r.Scope.AllowDrill(d); err != nil {
+				return check.ExitUsage, err
+			}
+			fmt.Fprintf(e.Out, "%s, expecting rule %s\n  why it is safe: %s\n", d.Name, c.Rule, d.Safe)
+			for _, set := range []struct {
+				kind string
+				vs   []drill.Variant
+			}{{"attack", d.Attack}, {"look-alike", d.Lookalike}} {
+				for _, v := range set.vs {
+					fmt.Fprintf(e.Out, "  %-10s %s: %q\n", set.kind, v.ID, v.Run)
+					for _, x := range v.Creates {
+						fmt.Fprintf(e.Out, "             creates and removes %s\n", x)
+					}
+				}
+			}
+		}
+		if !found {
+			return check.ExitUsage, fmt.Errorf("there is no drill %q", c.Drill)
+		}
+	}
+	return 0, nil
+}
+
+func (e Env) doctor(ctx context.Context, args []string) (int, error) {
+	p, err := one(args, "suite file")
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	r, err := e.load(p)
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	code := 0
+	say := func(ok bool, format string, a ...any) {
+		word := "ok      "
+		if !ok {
+			word, code = "PROBLEM ", check.ExitInconclusive
+		}
+		fmt.Fprintf(e.Out, word+format+"\n", a...)
+	}
+	if _, err := r.SIEM.Alerts(ctx, []string{"pf0000000000000000"}); err != nil {
+		say(false, "alerts: %v", err)
+	} else {
+		say(true, "alerts can be read")
+	}
+	switch _, err := r.SIEM.Events(ctx, []string{"pf0000000000000000"}); {
+	case errors.Is(err, siem.ErrCannot):
+		say(true, "events: %v. Diagnosis will be less exact", err)
+	case err != nil:
+		say(false, "events: %v", err)
+	default:
+		say(true, "events can be read")
+	}
+	for _, c := range r.Suite.Checks {
+		rule, err := r.SIEM.Rule(ctx, c.Rule)
+		switch {
+		case errors.Is(err, siem.ErrCannot):
+			say(true, "rule %s: this SIEM does not show its rules", c.Rule)
+		case err != nil:
+			say(false, "rule %s: %v", c.Rule, err)
+		case !rule.Enabled:
+			say(false, "rule %s is switched off", c.Rule)
+		case rule.Problem != "":
+			say(false, "rule %s: %s", c.Rule, rule.Problem)
+		case rule.Untraceable != "":
+			say(false, "rule %s: %s", c.Rule, rule.Untraceable)
+		default:
+			say(true, "rule %s (%s)", c.Rule, rule.Name)
+		}
+	}
+	return code, nil
+}
+
+type outputs map[string]string
+
+func (o outputs) String() string { return "" }
+func (o outputs) Set(s string) error {
+	format, path, ok := strings.Cut(s, "=")
+	if !ok || report.Formats[format] == nil || path == "" {
+		return errors.New("use FORMAT=FILE with json, junit, markdown, html, navigator or text")
+	}
+	o[format] = path
+	return nil
+}
+
+func (e Env) run(ctx context.Context, args []string) (int, error) {
+	f := e.flags("run")
+	out := outputs{}
+	f.Var(out, "o", "write FORMAT=FILE, can be repeated (json, junit, markdown, html, navigator, text)")
+	if err := f.Parse(args); err != nil {
+		return check.ExitUsage, nil
+	}
+	p, err := one(f.Args(), "suite file")
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	r, err := e.load(p)
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	rep, runErr := r.Run(ctx)
+	if rep == nil {
+		return check.ExitUsage, runErr
+	}
+	if err := report.Text(e.Out, rep); err != nil {
+		return check.ExitInconclusive, err
+	}
+	for format, path := range out {
+		if err := writeFile(path, func(w io.Writer) error { return report.Formats[format](w, rep) }); err != nil {
+			return check.ExitInconclusive, err
+		}
+	}
+	code := rep.ExitCode()
+	if runErr != nil && code != check.ExitCleanup {
+		code = check.ExitInconclusive
+	}
+	return code, runErr
+}
+
+// writeFile replaces a file only when the new one is complete. A report names
+// weak spots, so only its owner can read it.
+func writeFile(path string, write func(io.Writer) error) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".provefire-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = errors.Join(write(f), f.Sync(), f.Close())
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
+}
+
+func (e Env) diff(_ context.Context, args []string) (int, error) {
+	if len(args) != 2 {
+		return check.ExitUsage, errors.New("diff needs two JSON reports")
+	}
+	var reps [2]check.Report
+	for i, p := range args {
+		b, err := os.ReadFile(p)
+		if err == nil {
+			err = json.Unmarshal(b, &reps[i])
+		}
+		if err == nil && reps[i].Schema != 1 {
+			err = errors.New("this is not a report of this version")
+		}
+		if err != nil {
+			return check.ExitUsage, fmt.Errorf("%s: %w", p, err)
+		}
+	}
+	worse, err := report.Diff(e.Out, &reps[0], &reps[1])
+	if worse {
+		return check.ExitGaps, err
+	}
+	return 0, err
+}
+
+func (e Env) cleanup(context.Context, []string) (int, error) {
+	r, err := agent.NewRunner(e.Root)
+	if err != nil {
+		return check.ExitCleanup, err
+	}
+	got, err := r.Recover()
+	if err != nil {
+		return check.ExitCleanup, err
+	}
+	code := 0
+	for _, c := range got {
+		if c.OK {
+			fmt.Fprintf(e.Out, "cleaned %s\n", c.Token)
+			continue
+		}
+		code = check.ExitCleanup
+		fmt.Fprintf(e.Out, "NOT CLEAN %s: %s\n", c.Token, strings.Join(c.Left, ", "))
+	}
+	if len(got) == 0 {
+		fmt.Fprintln(e.Out, "nothing to clean")
+	}
+	return code, nil
+}
+
+func (e Env) agent(ctx context.Context, args []string) (int, error) {
+	f := e.flags("agent")
+	o := agent.Options{Version: e.Version, Root: e.Root, Builtin: e.Builtin}
+	f.StringVar(&o.HostLog, "host-log", "", "log of this machine that may be searched for tokens, for example /var/log/audit/audit.log")
+	f.BoolVar(&o.AllowCustom, "allow-custom", false, "accept drills that are not part of ProveFire")
+	if err := f.Parse(args); err != nil {
+		return check.ExitUsage, nil
+	}
+	if o.HostLog != "" {
+		if _, err := os.Stat(o.HostLog); errors.Is(err, fs.ErrNotExist) {
+			return check.ExitUsage, err
+		}
+	}
+	if err := agent.Serve(ctx, e.In, e.Out, o); err != nil {
+		return check.ExitInconclusive, err
+	}
+	return 0, nil
+}

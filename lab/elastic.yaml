@@ -1,0 +1,15 @@
+schema: 1
+scope: scope.yaml
+drills: [placeholder]
+targets:
+  - {name: this-machine, host_log: /var/log/audit/audit.log}
+siem:
+  elastic:
+    elasticsearch: http://127.0.0.1:9200
+    kibana: http://127.0.0.1:5601
+    events_index: auditbeat-*
+    user: elastic
+    password_env: ELASTIC_PASSWORD
+wait: 40s
+checks:
+  - {drill: placeholder-marker, rule: pf-lab-marker}
