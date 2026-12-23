@@ -2,7 +2,7 @@
 
 Read on 23 December 2026 from public pages. None of these tools was installed or measured for this page. "Not stated" means that the page that was read does not say it, not that the tool cannot do it.
 
-**ProveFire is not finished.** Its column is the plan, not a result. It must be replaced by test evidence before a release.
+**ProveFire is not finished.** It has no simulated attacks yet. What its row says about alerts was [tested](../README.md#evidence) with Elastic and Wazuh, using placeholder commands.
 
 | Tool | Runs attacks | Checks the alert | Says why an alert is missing | Limits |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@ Read on 23 December 2026 from public pages. None of these tools was installed or
 | [detection-validation-pipeline](https://github.com/matt869/detection-validation-pipeline) | Replays by default, live behind a gate | Yes: Splunk, Elastic, OpenSearch, Sentinel | Three states: detected, visible, blind | 11 commits, no release |
 | [Picus](https://www.picussecurity.com/platform/detection-rule-validation) (commercial) | Yes | Yes: Splunk, Sentinel, QRadar | Reports broken log sources and rules that do not run | Paid product |
 | [Cymulate](https://cymulate.com/uploaded-files/2026/05/Detection-Engineering-2026.pdf) (commercial) | Yes | Yes | Suggests rules. Causes not described | Paid product |
-| ProveFire (plan) | Linux | Planned | Nine steps, first broken one named | Unfinished |
+| ProveFire | **Not yet**, placeholders only, on Linux | Yes: Elastic, Wazuh, files of JSON lines | Nine steps, the first broken one is named | Unfinished. No Windows, no cloud, no web interface |
 
 ## Where the others are stronger
 
@@ -25,4 +25,4 @@ Read on 23 December 2026 from public pages. None of these tools was installed or
 
 ## What is worth building
 
-A finer diagnosis than detected, visible or blind. [Picus' 2026 report](https://www.helpnetsecurity.com/2026/08/12/picus-security-blue-report-2026/) found that 58 % of simulated attacks were logged and 14 % raised an alert, so many failures lie after the log. [Uetz et al.](https://arxiv.org/html/2311.10197v2) could fully evade 110 of 292 Sigma rules and partly evade 19, which is why one attempt for each technique is not enough.
+A finer diagnosis than detected, visible or blind. This is the one point where ProveFire tries to be better. It was not measured side by side with another tool, so no claim is made that it is. [Picus' 2026 report](https://www.helpnetsecurity.com/2026/08/12/picus-security-blue-report-2026/) found that 58 % of simulated attacks were logged and 14 % raised an alert, so many failures lie after the log. [Uetz et al.](https://arxiv.org/html/2311.10197v2) could fully evade 110 of 292 Sigma rules and partly evade 19, which is why one attempt for each technique is not enough.

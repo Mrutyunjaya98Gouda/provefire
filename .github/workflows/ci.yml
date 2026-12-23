@@ -1,0 +1,30 @@
+name: CI
+on:
+  push: {branches: [main]}
+  pull_request:
+permissions: {contents: read}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      # The go command fetches the exact version that go.mod names.
+      - run: test -z "$(gofmt -l .)" && go vet ./...
+      - run: go test -race ./...
+      - name: The same tests as root
+        run: sudo env "PATH=$PATH" go test ./...
+      - run: go test ./internal/drill -run '^$' -fuzz FuzzParse -fuzztime 30s
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: sudo apt-get update && sudo apt-get install -y auditd
+      - run: CGO_ENABLED=0 go build -o provefire ./cmd/provefire
+      - run: sed -i "s/hostname:.*/hostname: $(hostname)/" lab/scope.yaml
+      - run: sudo lab/up.sh
+      - run: sudo python3 lab/faults.py wazuh
+      - run: sudo python3 lab/faults.py elastic

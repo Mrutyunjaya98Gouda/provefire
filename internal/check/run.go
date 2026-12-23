@@ -383,6 +383,9 @@ func ready(rule *siem.Rule, err error) Finding {
 
 func onTime(a *attempt, rule *siem.Rule, ahead time.Duration) Finding {
 	f := Finding{State: Unknown}
+	if len(a.events) > 0 && rule != nil && rule.Lookback == 0 {
+		f = Finding{OK, "the rule reads events as they arrive"}
+	}
 	for _, e := range a.events {
 		if e.Time.IsZero() {
 			continue

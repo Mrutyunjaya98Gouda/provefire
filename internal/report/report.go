@@ -46,7 +46,7 @@ func Reason(r check.Result) string {
 			parts = append(parts, f.Detail)
 		}
 		if d.Cause == check.Alerted {
-			if m := r.Chain[check.Matched]; m.State == check.OK {
+			if m := r.Chain[check.Matched]; m.State == check.OK && len(d.Suspects) == 0 {
 				parts = append(parts, "the rule does match when tested, so look at its schedule, suppression and lookback")
 			}
 		}

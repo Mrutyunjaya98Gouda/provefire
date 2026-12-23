@@ -1,5 +1,7 @@
 # Plan
 
+Written before the build. The [README](../README.md) says what exists: Splunk, Sentinel and OpenSearch do not, and the attacks wait for a decision of the owner.
+
 ProveFire runs safe, simulated attacks on machines you are allowed to test and checks whether the right alert arrives. When an alert is missing, it says which part of the chain is broken.
 
 ## The gap it fills

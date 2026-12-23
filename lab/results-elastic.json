@@ -1,0 +1,282 @@
+[
+ {
+  "situation": "nothing broken",
+  "variant": "plain",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "nothing broken",
+  "variant": "reordered",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not exist",
+  "variant": "plain",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [
+   "parsed"
+  ],
+  "detail": "there is no such rule",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not exist",
+  "variant": "reordered",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [
+   "parsed"
+  ],
+  "detail": "there is no such rule",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule switched off",
+  "variant": "plain",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the rule is switched off",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule switched off",
+  "variant": "reordered",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the rule is switched off",
+  "verdict": "right"
+ },
+ {
+  "situation": "wrong value in the query",
+  "variant": "plain",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the query does not match the event",
+  "verdict": "right"
+ },
+ {
+  "situation": "wrong value in the query",
+  "variant": "reordered",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the query does not match the event",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule reads the wrong index",
+  "variant": "plain",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the query does not match the event. The rule warns: This rule is attempting to query data from Elasticsearch indices listed in the \"Index patterns\" section of the rule definition, however no index matching: [\"other-*\"] was found. This warning will continue to appear until a matching index is created or this rule is disabled.",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule reads the wrong index",
+  "variant": "reordered",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the query does not match the event. The rule warns: This rule is attempting to query data from Elasticsearch indices listed in the \"Index patterns\" section of the rule definition, however no index matching: [\"other-*\"] was found. This warning will continue to appear until a matching index is created or this rule is disabled.",
+  "verdict": "right"
+ },
+ {
+  "situation": "exception hides the event",
+  "variant": "plain",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the rule matches, but one of its exceptions hides the event",
+  "verdict": "right"
+ },
+ {
+  "situation": "exception hides the event",
+  "variant": "reordered",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the rule matches, but one of its exceptions hides the event",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not run in time",
+  "variant": "plain",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [],
+  "detail": "no alert of this rule within 25s. Other rules raised one: Lab: pf-ok, Lab: pf-short, Lab: marker file written",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not run in time",
+  "variant": "reordered",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [],
+  "detail": "no alert of this rule within 25s. Other rules raised one: Lab: pf-ok, Lab: pf-short, Lab: marker file written",
+  "verdict": "right"
+ },
+ {
+  "situation": "counting rule, cannot be traced",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "counting rule, cannot be traced",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "alert not passed on",
+  "variant": "plain",
+  "expected": "delivered",
+  "answer": "delivered",
+  "suspects": [
+   "parsed",
+   "matched"
+  ],
+  "detail": "nothing at the end of the line",
+  "verdict": "right"
+ },
+ {
+  "situation": "alert not passed on",
+  "variant": "reordered",
+  "expected": "delivered",
+  "answer": "delivered",
+  "suspects": [
+   "parsed",
+   "matched"
+  ],
+  "detail": "nothing at the end of the line",
+  "verdict": "right"
+ },
+ {
+  "situation": "field has another name",
+  "variant": "plain",
+  "expected": "parsed",
+  "answer": "parsed",
+  "suspects": [],
+  "detail": "the rule needs process.args, which the event does not have",
+  "verdict": "right"
+ },
+ {
+  "situation": "field has another name",
+  "variant": "reordered",
+  "expected": "parsed",
+  "answer": "parsed",
+  "suspects": [],
+  "detail": "the rule needs process.args, which the event does not have",
+  "verdict": "right"
+ },
+ {
+  "situation": "time zone wrong",
+  "variant": "plain",
+  "expected": "on-time",
+  "answer": "on-time",
+  "suspects": [],
+  "detail": "the event says 2026-12-23 16:40:45, but the command ran at 2026-12-23 19:40:45. A clock or a time zone is wrong",
+  "verdict": "right"
+ },
+ {
+  "situation": "time zone wrong",
+  "variant": "reordered",
+  "expected": "on-time",
+  "answer": "on-time",
+  "suspects": [],
+  "detail": "the event says 2026-12-23 16:40:45, but the command ran at 2026-12-23 19:40:45. A clock or a time zone is wrong",
+  "verdict": "right"
+ },
+ {
+  "situation": "event arrives after the rule looked",
+  "variant": "plain",
+  "expected": "on-time",
+  "answer": "on-time",
+  "suspects": [],
+  "detail": "the event arrived after 46s, and the rule only looks back 20s",
+  "verdict": "right"
+ },
+ {
+  "situation": "event arrives after the rule looked",
+  "variant": "reordered",
+  "expected": "on-time",
+  "answer": "on-time",
+  "suspects": [],
+  "detail": "the event arrived after 46s, and the rule only looks back 20s",
+  "verdict": "right"
+ },
+ {
+  "situation": "shipper stopped",
+  "variant": "plain",
+  "expected": "shipped",
+  "answer": "shipped",
+  "suspects": [],
+  "detail": "nothing in the SIEM",
+  "verdict": "right"
+ },
+ {
+  "situation": "shipper stopped",
+  "variant": "reordered",
+  "expected": "shipped",
+  "answer": "shipped",
+  "suspects": [],
+  "detail": "nothing in the SIEM",
+  "verdict": "right"
+ },
+ {
+  "situation": "sensor does not record",
+  "variant": "plain",
+  "expected": "recorded",
+  "answer": "recorded",
+  "suspects": [],
+  "detail": "nothing in the machine's own log",
+  "verdict": "right"
+ },
+ {
+  "situation": "sensor does not record",
+  "variant": "reordered",
+  "expected": "recorded",
+  "answer": "recorded",
+  "suspects": [],
+  "detail": "nothing in the machine's own log",
+  "verdict": "right"
+ },
+ {
+  "situation": "SIEM refuses the login",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "SIEM refuses the login",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ }
+]

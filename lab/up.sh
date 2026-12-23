@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Starts Elastic Security and Wazuh in containers on this machine, for tests.
+# Starts Elastic Security, Wazuh and a sensor on this machine, for tests. Needs
+# root, Docker and auditd, and replaces the audit rules of this machine: use a
+# machine that you can throw away.
 # Everything listens on 127.0.0.1. Passwords are made new each time and are
 # written to lab/.env, which git ignores.
 set -euo pipefail
@@ -17,7 +19,7 @@ docker run -d --name pf-es --network provefire-lab -p 127.0.0.1:9200:9200 \
   -e ELASTIC_PASSWORD="$pass" -e ES_JAVA_OPTS="-Xms1g -Xmx1g" \
   "elasticsearch:$elastic" >/dev/null
 docker run -d --name pf-wazuh --network provefire-lab -p 127.0.0.1:55000:55000 \
-  "wazuh/wazuh-manager:$wazuh" >/dev/null
+  -v /var/log/audit:/host-audit:ro "wazuh/wazuh-manager:$wazuh" >/dev/null
 
 until curl -fsS -u "elastic:$pass" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null 2>&1; do sleep 2; done
 curl -fsS -u "elastic:$pass" -H 'Content-Type: application/json' \
@@ -31,4 +33,28 @@ cat > .env <<ENV
 ELASTIC_PASSWORD=$pass
 ENV
 until curl -fsS -u "elastic:$pass" http://127.0.0.1:5601/api/status 2>/dev/null | grep -q '"level":"available"'; do sleep 3; done
+
+# The sensor: Linux audit reports each start of "touch". auditd writes it to a
+# file for Wazuh, Auditbeat sends it to Elastic.
+pgrep -x auditd >/dev/null || auditd -s nochange
+auditctl -e 1 >/dev/null
+auditctl -D >/dev/null
+auditctl -a always,exit -F arch=b64 -S execve -F exe=/usr/bin/touch -k audit-wazuh-c >/dev/null
+chmod 644 auditbeat.yml
+docker run -d --name pf-auditbeat --network host --privileged --pid=host --user root \
+  -e ELASTIC_PASSWORD="$pass" -v "$PWD/auditbeat.yml:/usr/share/auditbeat/auditbeat.yml:ro" \
+  "elastic/auditbeat:$elastic" -e --strict.perms=false >/dev/null
+
+docker exec -i pf-wazuh sh -c 'cat >> /var/ossec/etc/ossec.conf' <<'XML'
+<ossec_config>
+  <global><logall_json>yes</logall_json></global>
+  <localfile><log_format>audit</log_format><location>/host-audit/audit.log</location></localfile>
+</ossec_config>
+XML
+docker exec -i pf-wazuh sh -c 'cat > /var/ossec/etc/rules/local_rules.xml' <<'XML'
+<group name="local,">
+  <rule id="100100" level="0"><if_sid>80792</if_sid><field name="audit.cwd">never</field><description>Lab: level 0</description></rule>
+</group>
+XML
+docker exec pf-wazuh /var/ossec/bin/wazuh-control restart >/dev/null 2>&1
 echo ready

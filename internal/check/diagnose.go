@@ -87,12 +87,16 @@ func Diagnose(chain map[Step]Finding) Diagnosis {
 				unknown = append(unknown, s)
 			}
 		case OK:
-			if d.Cause == "" {
-				unknown = nil // a later step worked, so the earlier ones did too
+			// An event that arrived was also recorded. Nothing else proves an
+			// earlier step: a rule test can use the machine's own log.
+			if d.Cause == "" && s == Shipped {
+				unknown = nil
 			}
 		case Broken:
 			if d.Cause == "" {
 				d.Cause, d.Suspects = s, unknown
+			} else if s == Matched && state(Parsed) == Broken {
+				// It follows from the missing field.
 			} else if s != Alerted && s != Delivered {
 				d.Also = append(d.Also, s)
 			}

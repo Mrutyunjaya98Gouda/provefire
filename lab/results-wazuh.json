@@ -1,0 +1,158 @@
+[
+ {
+  "situation": "nothing broken",
+  "variant": "plain",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "nothing broken",
+  "variant": "reordered",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not exist",
+  "variant": "plain",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [
+   "on-time",
+   "parsed"
+  ],
+  "detail": "there is no such rule",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not exist",
+  "variant": "reordered",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [
+   "on-time",
+   "parsed"
+  ],
+  "detail": "there is no such rule",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule has level 0",
+  "variant": "plain",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the rule has level 0, which never raises an alert",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule has level 0",
+  "variant": "reordered",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the rule has level 0, which never raises an alert",
+  "verdict": "right"
+ },
+ {
+  "situation": "another rule takes the event",
+  "variant": "plain",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "rule 80792 takes the event instead",
+  "verdict": "right"
+ },
+ {
+  "situation": "another rule takes the event",
+  "variant": "reordered",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "rule 80792 takes the event instead",
+  "verdict": "right"
+ },
+ {
+  "situation": "collector stopped",
+  "variant": "plain",
+  "expected": "shipped",
+  "answer": "shipped",
+  "suspects": [],
+  "detail": "nothing in the SIEM",
+  "verdict": "right"
+ },
+ {
+  "situation": "collector stopped",
+  "variant": "reordered",
+  "expected": "shipped",
+  "answer": "shipped",
+  "suspects": [],
+  "detail": "nothing in the SIEM",
+  "verdict": "right"
+ },
+ {
+  "situation": "collector stopped, no archive to look into",
+  "variant": "plain",
+  "expected": "shipped",
+  "answer": "alerted",
+  "suspects": [
+   "shipped",
+   "on-time"
+  ],
+  "detail": "no alert of this rule within 8s",
+  "verdict": "narrowed"
+ },
+ {
+  "situation": "collector stopped, no archive to look into",
+  "variant": "reordered",
+  "expected": "shipped",
+  "answer": "alerted",
+  "suspects": [
+   "shipped",
+   "on-time"
+  ],
+  "detail": "no alert of this rule within 8s",
+  "verdict": "narrowed"
+ },
+ {
+  "situation": "sensor does not record",
+  "variant": "plain",
+  "expected": "recorded",
+  "answer": "recorded",
+  "suspects": [],
+  "detail": "nothing in the machine's own log",
+  "verdict": "right"
+ },
+ {
+  "situation": "sensor does not record",
+  "variant": "reordered",
+  "expected": "recorded",
+  "answer": "recorded",
+  "suspects": [],
+  "detail": "nothing in the machine's own log",
+  "verdict": "right"
+ },
+ {
+  "situation": "wrong certificate",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "wrong certificate",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ }
+]

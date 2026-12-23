@@ -44,10 +44,13 @@ func TestDiagnose(t *testing.T) {
 		"delivery not looked at": {with(chain(), Delivered, Unknown), Diagnosis{Verdict: Detected}},
 		"two faults": {chain(Shipped, RuleReady, Alerted),
 			Diagnosis{Verdict: Missed, Cause: Shipped, Also: []Step{RuleReady}}},
+		"a missing field also stops the match": {chain(Parsed, Matched, Alerted), Diagnosis{Verdict: Missed, Cause: Parsed}},
 		"no view of the machine's log": {with(chain(Shipped, Alerted), Recorded, Unknown),
 			Diagnosis{Verdict: Missed, Cause: Shipped, Suspects: []Step{Recorded}}},
 		"a later step proves an unknown one": {with(chain(RuleReady, Alerted), Recorded, Unknown),
 			Diagnosis{Verdict: Missed, Cause: RuleReady}},
+		"a rule test does not prove the shipping": {with(chain(Alerted), Shipped, Unknown),
+			Diagnosis{Verdict: Missed, Cause: Alerted, Suspects: []Step{Shipped}}},
 	} {
 		if got := Diagnose(c.in); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: got %+v, want %+v", name, got, c.want)

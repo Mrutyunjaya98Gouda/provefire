@@ -1,0 +1,10 @@
+# Decisions
+
+1. **The token is in the name of the working folder.** A token in the command would change what the rule sees. Linux audit, Auditbeat, Elastic and Wazuh all keep the folder. A sensor that does not record it cannot be traced.
+2. **The token is one word of letters and digits.** Search engines split words at dashes.
+3. **The SIEM is asked whether the rule matches** (Elastic's rule preview, Wazuh's rule test). A copy of the rule language in ProveFire would have its own mistakes.
+4. **"Unknown" is an answer.** Rules that count events do not name them in the alert. Guessing by time would be wrong on a busy system.
+5. **Only an event that arrived proves the step before it.** The first version took any later success as proof. The Wazuh lab showed that this hides a stopped collector, because Wazuh's rule test uses the machine's own log.
+6. **The agent runs under the connection.** If the connection ends, the agent cleans up and exits. There is no service to maintain on the tested machine.
+7. **No way to skip the certificate check.** Self-signed servers can be pinned.
+8. **No attack library yet.** The owner decides where the attacks come from.
