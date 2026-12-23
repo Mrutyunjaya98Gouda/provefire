@@ -15,4 +15,4 @@
 | 9. Operation | Open | Cleanup after a crash is tested. No upgrade test |
 | 10. Performance | Open | Not measured |
 | 11. Release | Open | None |
-| 12. Documentation | Open | Written. The quick start was not run from a clean clone |
+| 12. Documentation | Open | Written. The quick start was followed from a clean clone. There is no diagram or contribution guide |
