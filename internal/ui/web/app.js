@@ -237,9 +237,10 @@ function message(r, rep) {
 // ---- pages ------------------------------------------------------------------
 
 let S = null;          // the state that the program reported
-const reports = {};    // finished runs never change
+const reports = new Map();    // finished runs never change
 const report = async (name) => {
-  const r = reports[name] ||= await api("GET", "runs/" + encodeURIComponent(name));
+  const r = reports.get(name) || await api("GET", "runs/" + encodeURIComponent(name));
+  reports.set(name, r);
   // An empty list can also arrive as null.
   r.results ||= [];
   r.hosts ||= [];
@@ -608,7 +609,7 @@ async function show() {
   clearInterval(ticking);
   try {
     await load();
-    got = S.problem ? broken() : await (PAGES[page] || results)(...args);
+    got = S.problem ? broken() : await (Object.hasOwn(PAGES, page) ? PAGES[page] : results)(...args);
   } catch (e) {
     if (gone) return;
     got = ["Something went wrong", field(h("h1", null, "Something went wrong"), h("p.lead", null, e.message), h("p", null, link("results", "", "Go to the results"))), body()];

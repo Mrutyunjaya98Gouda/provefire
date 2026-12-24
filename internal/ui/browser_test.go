@@ -207,6 +207,17 @@ func TestWholeWayInABrowser(t *testing.T) {
 	if got := p.eval("document.querySelectorAll('#evil, img[src=x], script:not([src])').length"); got != "0" {
 		t.Error("text from a file became markup")
 	}
+	// Names from the address are names, not parts of the program.
+	for _, x := range []string{"#/run/__proto__/0", "#/constructor", "#/results/__proto__"} {
+		p.eval("location.hash='#/tests'")
+		p.heading("Tests")
+		p.eval("location.hash='" + x + "'")
+		p.wait("document.querySelector('h1').textContent!=='Tests'")
+	}
+	if got := p.eval("'results' in {}"); got != "false" {
+		t.Error("an address changed the program")
+	}
+	c.errs = nil // the run that does not exist
 	// The files change while the page is open: the old view starts nothing.
 	p.click("Run a check")
 	p.wait("document.body.innerText.includes('Run 1 test')")

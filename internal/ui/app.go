@@ -561,7 +561,7 @@ func (a *app) start(_ context.Context, in startIn) (any, error) {
 	// A machine that none of the chosen tests is for is not contacted.
 	su.Targets = slices.DeleteFunc(slices.Clone(su.Targets), func(t check.Target) bool { return !slices.Contains(now.targets, t.Name) })
 	r := &check.Runner{Suite: &su, Scope: f.scope, Drills: f.drills, SIEM: system, Self: a.o.Self, Version: a.o.Version, Poll: a.poll,
-		Log: func(string, ...any) {}, Notify: func(p check.Progress) {
+		Log: func(string, ...any) { /* the page shows Notify instead */ }, Notify: func(p check.Progress) {
 			a.mu.Lock()
 			defer a.mu.Unlock()
 			if now.now.Stage != "" {
