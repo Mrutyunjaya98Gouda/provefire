@@ -2,4 +2,5 @@
 *.test
 /dist/
 lab/.env
+lab/.env.splunk
 __pycache__/

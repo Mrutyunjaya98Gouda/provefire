@@ -2,10 +2,10 @@
 """Builds a real alert pipeline on one Windows computer and breaks it on purpose:
 Sysmon, the Windows event log, Winlogbeat, Elasticsearch, Kibana, one rule. It
 changes the computer, so use one that you can throw away. Needs an
-administrator. The downloads come from Elastic and Microsoft, and Sysmon asks for
-agreement to its licence, which this script gives.
+administrator. The downloads come from Elastic. Sysmon is a part of Windows Server 2025
+and is switched on.
 Usage: windows.py DOWNLOADS [APPROVED_DRILLS]"""
-import concurrent.futures, hashlib, json, os, pathlib, secrets, socket, subprocess, sys, time, urllib.request, zipfile
+import concurrent.futures, hashlib, json, os, pathlib, secrets, socket, subprocess, sys, time, urllib.request
 
 LAB = pathlib.Path(__file__).resolve().parent
 TOOL = LAB.parent / "provefire.exe"
@@ -67,16 +67,13 @@ def until(what, seconds, f):
 
 
 def sysmon(folder):
+    """Switches on the Sysmon that Windows Server 2025 and Windows 11 bring."""
     config = folder / "sysmon.xml"
     config.write_text(SYSMON)
-    urllib.request.urlretrieve("https://download.sysinternals.com/files/Sysmon.zip", folder / "Sysmon.zip")
-    with zipfile.ZipFile(folder / "Sysmon.zip") as z:
-        z.extract("Sysmon64.exe", folder)
-    exe = str(folder / "Sysmon64.exe")
-    signer = sh("powershell", "-NoProfile", "-Command", f"$s = Get-AuthenticodeSignature '{exe}'; \"$($s.Status) $($s.SignerCertificate.Subject)\"").stdout
-    if not signer.startswith("Valid ") or "O=Microsoft Corporation" not in signer:
-        raise SystemExit("Sysmon is not signed by Microsoft: " + signer)
-    sh(exe, "-accepteula", "-i", str(config))
+    sh("powershell", "-NoProfile", "-Command", "Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -All -NoRestart; exit 0")
+    exe = pathlib.Path(os.environ["SystemRoot"], "System32", "Sysmon.exe")
+    p = sh(str(exe), "-accepteula", "-i", str(config))
+    print(p.stdout[-600:], sh("sc.exe", "query", "Sysmon", check=False).stdout, flush=True)
 
 
 def up(folder):
@@ -196,9 +193,9 @@ def main(folder, approved=None):
     look = suite.run("blind-spots", [("placeholder-windows", "pf-ok")])["machines"][0]
     expect("blind spots, Winlogbeat stopped", "stopped", look["state"], look["detail"])
     service("winlogbeat", "start", "RUNNING")
-    service("Sysmon64", "stop", "STOPPED")
+    service("Sysmon", "stop", "STOPPED")
     one(faults, suite, "Sysmon stopped", "recorded", "pf-ok")
-    service("Sysmon64", "start", "RUNNING")
+    service("Sysmon", "start", "RUNNING")
     one(faults, suite, "everything works again", "detected", "pf-ok")
     if approved:
         packs(folder, faults, lab_rule, pathlib.Path(approved))

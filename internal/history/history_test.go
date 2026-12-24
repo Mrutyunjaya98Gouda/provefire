@@ -3,6 +3,7 @@ package history
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 	"time"
@@ -131,7 +132,7 @@ func TestFolder(t *testing.T) {
 	if err != nil || len(n) != 11 || n[0] != "20260102T030405Z-11" || n[10] != "20260102T030405Z" || !Time(n[0]).Equal(start) {
 		t.Fatal(n, err)
 	}
-	if st, _ := os.Stat(filepath.Join(string(f), "results", n[0]+".json")); st.Mode().Perm()&0o077 != 0 {
+	if st, _ := os.Stat(filepath.Join(string(f), "results", n[0]+".json")); runtime.GOOS != "windows" && st.Mode().Perm()&0o077 != 0 { // Windows has no such bits
 		t.Errorf("others can read it: %v", st.Mode())
 	}
 	if _, err := f.Read("../results/" + n[0]); err == nil {

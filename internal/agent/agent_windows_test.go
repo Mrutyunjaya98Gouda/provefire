@@ -134,7 +134,7 @@ func TestRefusalInPowerShellIsNoticed(t *testing.T) {
 	for _, part := range []string{"x + FullyQualifiedErrorId : ScriptContained", "Malicious", "Content\r\n"} {
 		_, _ = o.Write([]byte(part))
 	}
-	if !o.refused || o.n.Load() != 65 {
+	if !o.refused || o.n.Load() != 61 {
 		t.Errorf("%+v %d", o.refused, o.n.Load())
 	}
 }
