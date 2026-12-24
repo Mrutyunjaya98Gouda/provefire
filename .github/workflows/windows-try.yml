@@ -3,43 +3,38 @@ on:
   push: {branches: [claude/project-thread-unrceu]}
 permissions: {contents: read}
 jobs:
-  tests:
-    if: false
+  probe:
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: {go-version-file: go.mod, cache: false}
-      - run: go test ./internal/agent -v
-      - run: go test ./internal/activity ./internal/daily ./internal/check ./internal/drill ./internal/siem ./internal/notify ./internal/history ./internal/cli ./internal/ui
-        if: always()
-      - name: Is Sysmon a part of this Windows?
-        if: always()
-        shell: powershell
+        with: {go-version: "1.27.5", cache: false}
+      - shell: powershell
         run: |
-          Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version, BuildNumber
-          Get-WindowsOptionalFeature -Online | Where-Object FeatureName -like '*ysmon*' | Format-List
-          Get-Command sysmon -ErrorAction SilentlyContinue
+          mkdir p | Out-Null; cd p
+          @'
+          package main
+          import ("net";"os";"os/exec";"time";"fmt")
+          func main() {
+            if len(os.Args) == 4 {
+              d, _ := time.ParseDuration(os.Args[3])
+              time.Sleep(d)
+              c, err := net.Dial("tcp4", os.Args[2]); if err != nil { panic(err) }
+              time.Sleep(d); c.Close(); return
+            }
+            for i, d := range []string{"0s", "200ms", "1s", "3s"} {
+              l, err := net.Listen("tcp4", fmt.Sprintf("127.7.7.%d:0", i+1)); if err != nil { panic(err) }
+              fmt.Println(d, l.Addr(), exec.Command(os.Args[0], "connect", l.Addr().String(), d).Run())
+            }
+          }
+          '@ | Set-Content -Encoding ascii main.go
+          go mod init probe; go build -o probe.exe .
+          '<Sysmon schemaversion="4.50"><EventFiltering><ProcessCreate onmatch="include"/><NetworkConnect onmatch="exclude"/></EventFiltering></Sysmon>' | Set-Content c.xml
+          Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -All -NoRestart | Out-Null
+          & "$env:SystemRoot\System32\Sysmon.exe" -accepteula -i c.xml
+          & "$env:SystemRoot\System32\Sysmon.exe" -c
+          Start-Sleep 5
+          foreach ($n in 1,2) { .\probe.exe; Start-Sleep 5 }
+          Start-Sleep 15
+          Get-WinEvent -FilterHashtable @{LogName='Microsoft-Windows-Sysmon/Operational'; Id=3} | ForEach-Object { $x = @{}; ([xml]$_.ToXml()).Event.EventData.Data | ForEach-Object { $x[$_.Name] = $_.'#text' }; "$($x.UtcTime) $($x.Image) $($x.Protocol) $($x.SourceIp) -> $($x.DestinationIp):$($x.DestinationPort) $($x.Initiated)" } | Select-Object -First 60
           exit 0
-  lab:
-    runs-on: windows-2025
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: {persist-credentials: false}
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with: {go-version-file: go.mod, cache: false}
-      - run: go build -o provefire.exe ./cmd/provefire
-      # The 29 tests that were approved for GitHub's Windows machines. Each is
-      # compared with the fingerprint in ProveFire.
-      - run: |
-          foreach ($p in 'windows-first','windows-powershell','windows-registry') { .\provefire.exe tests $p approved/$p; if ($LASTEXITCODE) { exit 1 } }
-      - run: python lab/windows.py D:\pf-lab approved
-      - name: What happened
-        if: always()
-        shell: bash
-        run: |
-          cat lab/results-windows*.json || true
-          for f in es kibana; do echo "== $f"; tail -n 15 /d/pf-lab/$f.log | cut -c1-600; done
