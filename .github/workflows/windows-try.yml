@@ -22,3 +22,23 @@ jobs:
           Get-WindowsOptionalFeature -Online | Where-Object FeatureName -like '*ysmon*' | Format-List
           Get-Command sysmon -ErrorAction SilentlyContinue
           exit 0
+  lab:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod, cache: false}
+      - run: go build -o provefire.exe ./cmd/provefire
+      # The 29 tests that were approved for GitHub's Windows machines. Each is
+      # compared with the fingerprint in ProveFire.
+      - run: |
+          foreach ($p in 'windows-first','windows-powershell','windows-registry') { .\provefire.exe tests $p approved/$p; if ($LASTEXITCODE) { exit 1 } }
+      - run: python lab/windows.py D:\pf-lab approved
+      - name: What happened
+        if: always()
+        shell: bash
+        run: |
+          cat lab/results-windows*.json || true
+          for f in es kibana; do echo "== $f"; tail -n 15 /d/pf-lab/$f.log | cut -c1-600; done
