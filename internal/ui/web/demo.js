@@ -112,6 +112,9 @@ const state = () => ({
   runs: runs.map(([name, r]) => ({ name, started: r.started, summary: summary(r.results) })),
 });
 
+const NOBODY = { server: "", from: "", to: "", user: "" };
+let plan = { plan: { on: true, at: "09:00" }, email: { server: "smtp.larkfield.example:587", from: "provefire@larkfield.example", to: "it@larkfield.example", user: "provefire" }, slack: false, keeps: ["API key", "password of the mail account"], missing: [], last: start(0, 9, 0) < new Date() ? start(0, 9, 0).toISOString() : start(1, 9, 0).toISOString(), late: false, open: 3 };
+
 function begin(ids) {
   // Six ticks for each computer: connect, two tests, two waits, explain.
   running = { ids, tick: 0 };
@@ -142,12 +145,16 @@ window.provefireDemo = async (method, path, body) => {
   await new Promise((r) => setTimeout(r, path === "connect" || path === "machine" ? 700 : 60));
   const t = body && all.find((x) => x.id === body.test);
   if (path === "state") return state();
+  if (path === "daily" && method === "GET") return plan;
   if (path === "history") return past();
   if (path === "coverage") return coverage();
   if (path.startsWith("runs/")) return runs.find(([n]) => n === decodeURIComponent(path.slice(5)))[1];
   if (path.startsWith("blind-spots/")) return watches.find(([n]) => n === decodeURIComponent(path.slice(12)))[1];
   if (path === "run" && method === "GET") return step();
   switch (path) {
+    case "daily": plan = { ...plan, plan: { on: true, at: body.at }, slack: body.slack, email: body.email ? { ...body.email, password: "" } : NOBODY }; break;
+    case "daily/off": plan = { ...plan, plan: { on: false } }; break;
+    case "daily/try": throw new Error("This demo sends nothing. ProveFire would send a short trial message now.");
     case "pack": throw new Error("This demo downloads nothing. In ProveFire, the tests now appear in the list above.");
     case "run": begin(body.tests); break;
     case "blind-spots": begin(["watch-program", "watch-file", "watch-program", "watch-file"]); running.watch = true; break;

@@ -21,7 +21,9 @@ import (
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/atomic"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/daily"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/notify"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
@@ -37,6 +39,8 @@ const usage = `ProveFire checks whether your security alerts really go off.
   provefire plan SUITE                 show every command, run nothing
   provefire run [options] SUITE        run the drills and check the alerts
   provefire blind-spots [options] SUITE   check whether the sensors run and what they do not see
+  provefire daily [--message] SUITE    run the drills, keep the result, tell people only about news
+  provefire schedule [options] SUITE   start "daily" by itself every day, or show the plan
   provefire ui [SUITE]                 open the interface in the browser, only on this computer
   provefire diff BEFORE.json AFTER.json   compare two runs
   provefire cleanup                    finish the cleanup of a run that was cut off
@@ -73,7 +77,7 @@ func Main(e Env) int {
 	defer stop()
 	commands := map[string]func(context.Context, []string) (int, error){
 		"lint": e.lint, "doctor": e.doctor, "plan": e.plan, "run": e.run, "diff": e.diff, "cleanup": e.cleanup, "agent": e.agent,
-		"import-atomic": e.importAtomic, "tests": e.tests, "ui": e.ui, "blind-spots": e.blindSpots,
+		"import-atomic": e.importAtomic, "tests": e.tests, "ui": e.ui, "blind-spots": e.blindSpots, "daily": e.daily, "schedule": e.schedule,
 		// Not in the help: it does the harmless work of "blind-spots".
 		"activity": func(_ context.Context, args []string) (int, error) {
 			if err := activity.Main(args, e.Getenv(agent.TokenEnv)); err != nil {
@@ -235,7 +239,7 @@ func (e Env) open(path string, draft bool) (*check.Runner, error) {
 			drills = append(drills, d)
 		}
 	}
-	system, err := s.Connect(e.Getenv)
+	system, err := s.Connect(daily.Getenv(filepath.Dir(path), s, e.Getenv))
 	if err != nil {
 		return nil, err
 	}
@@ -452,6 +456,143 @@ func (e Env) blindSpots(ctx context.Context, args []string) (int, error) {
 		code = check.ExitInconclusive
 	}
 	return code, runErr
+}
+
+// title gives the plain words for a known test.
+func title(drills []*drill.Drill) func(id, name string) string {
+	return func(id, name string) string {
+		for _, d := range drills {
+			if t, _, ok := atomic.Describe(d); d.ID == id && ok {
+				return t
+			}
+		}
+		return name
+	}
+}
+
+func (e Env) daily(ctx context.Context, args []string) (int, error) {
+	f := e.flags("daily")
+	try := f.Bool("message", false, "only send a message to see whether it arrives, run no drill")
+	if err := f.Parse(args); err != nil {
+		return check.ExitUsage, nil
+	}
+	p, err := one(f.Args(), "suite file")
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	su, err := check.LoadSuite(p)
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	folder := filepath.Dir(p)
+	if _, err := daily.LoadSecrets(folder); err != nil {
+		return check.ExitUsage, err
+	}
+	send := func(ctx context.Context, m notify.Message) error {
+		if su.Notify == nil {
+			fmt.Fprintf(e.Out, "%s\n%s\n", m.Subject, strings.Join(m.Lines, "\n"))
+			return nil
+		}
+		return su.Notify.Send(ctx, m, daily.Getenv(folder, su, e.Getenv))
+	}
+	if *try {
+		if su.Notify == nil {
+			return check.ExitUsage, errors.New("the suite has no notify section")
+		}
+		return 0, send(ctx, daily.TryMessage)
+	}
+	o := daily.Options{Folder: folder, Now: time.Now, Send: send}
+	// The names of tests can only be known once the files are read.
+	name := title(nil)
+	o.Title = func(id, n string) string { return name(id, n) }
+	if sc, err := scope.Load(su.Scope); err == nil {
+		o.Ends = sc.Expires.Time
+	}
+	o.Open = func() (*check.Runner, error) {
+		r, err := e.load(p)
+		if err == nil {
+			name = title(r.Drills)
+		}
+		return r, err
+	}
+	rep, err := daily.Once(ctx, o)
+	if rep == nil {
+		return check.ExitInconclusive, err
+	}
+	if err := report.Text(e.Out, rep); err != nil {
+		return check.ExitInconclusive, err
+	}
+	code := rep.ExitCode()
+	if err != nil && code != check.ExitCleanup {
+		code = check.ExitInconclusive
+	}
+	return code, err
+}
+
+func (e Env) schedule(_ context.Context, args []string) (int, error) {
+	f := e.flags("schedule")
+	at := f.String("at", "", "plan the check for this time each day, for example 07:00")
+	off := f.Bool("off", false, "take the plan back")
+	keep := f.Bool("keep-secrets", false, "copy the passwords and keys of the suite from the environment into a file that only this account can read")
+	if err := f.Parse(args); err != nil {
+		return check.ExitUsage, nil
+	}
+	p, err := one(f.Args(), "suite file")
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	if p, err = filepath.Abs(p); err != nil {
+		return check.ExitUsage, err
+	}
+	if *off {
+		if err := daily.Off(); err != nil {
+			return check.ExitInconclusive, err
+		}
+		fmt.Fprintln(e.Out, "The daily check is not planned any more. The kept passwords and keys stay in secrets.json next to the suite until you delete it.")
+		return 0, nil
+	}
+	if *at != "" {
+		su, err := check.LoadSuite(p)
+		if err != nil {
+			return check.ExitUsage, err
+		}
+		kept, err := daily.LoadSecrets(filepath.Dir(p))
+		if err != nil {
+			return check.ExitUsage, err
+		}
+		for _, s := range su.Secrets() {
+			if v := e.Getenv(s.Name); *keep && v != "" {
+				kept[s.Name] = daily.Secret{Value: v, For: s.Address}
+			}
+			if kept.Get(s.Name, s.Address) == "" {
+				return check.ExitUsage, fmt.Errorf("the check could not run by itself, because the %s is not kept. Set %s and use --keep-secrets", s.Kind, s.Name)
+			}
+		}
+		if *keep {
+			if err := kept.Save(filepath.Dir(p)); err != nil {
+				return check.ExitInconclusive, err
+			}
+		}
+		switch err := daily.Set(e.Self, p, *at); {
+		case errors.Is(err, daily.ErrNoPlan):
+			return check.ExitInconclusive, fmt.Errorf("%w. With cron, use this line: %s", err, daily.CronLine(e.Self, p, *at))
+		case err != nil:
+			return check.ExitInconclusive, err
+		}
+	}
+	plan, err := daily.Look()
+	if err != nil {
+		return check.ExitInconclusive, err
+	}
+	if !plan.On {
+		fmt.Fprintln(e.Out, strings.TrimSpace("No daily check is planned. "+plan.Note))
+		return check.ExitGaps, nil
+	}
+	fmt.Fprintf(e.Out, "Every day at %s: %s\n", plan.At, report.Clean(plan.Suite))
+	if plan.Note != "" {
+		fmt.Fprintln(e.Out, plan.Note)
+	}
+	return 0, nil
 }
 
 func (e Env) diff(_ context.Context, args []string) (int, error) {

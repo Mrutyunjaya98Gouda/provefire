@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/notify"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
 )
@@ -35,6 +37,8 @@ type Suite struct {
 	Wait      drill.Duration `yaml:"wait"`
 	Checks    []Check        `yaml:"checks"`
 	KnownGaps []Gap          `yaml:"known_gaps"`
+	// Notify says who hears of a problem that the daily check finds.
+	Notify *notify.Config `yaml:"notify"`
 }
 
 // FilesConfig reads alerts of any program that writes JSON lines.
@@ -146,6 +150,9 @@ func Resolve(s *Suite, dir string) {
 		near(&c.Alerts.File)
 		near(&c.Archives.File)
 	}
+	if s.Notify != nil && s.Notify.Email != nil {
+		near(&s.Notify.Email.CAFile)
+	}
 	if c := s.SIEM.Files; c != nil {
 		near(&c.Alerts.File)
 		near(&c.Events.File)
@@ -235,10 +242,53 @@ func parseSuite(b []byte, draft bool) (*Suite, error) {
 			bad("a known gap needs drill, reason and until")
 		}
 	}
+	if s.Notify != nil {
+		if err := s.Notify.Check(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return &s, nil
+}
+
+// Secret is one password or key that a suite needs. Address is where it goes: a
+// secret that was given for one address must not reach another.
+type Secret struct{ Name, Address, Kind string }
+
+// Secret says what the alarm system needs. The name is empty if it needs none.
+func (s *Suite) Secret() Secret {
+	switch {
+	case s.SIEM.Elastic != nil:
+		c := s.SIEM.Elastic
+		name, kind := c.APIKeyEnv, "API key"
+		if name == "" {
+			name, kind = c.PasswordEnv, "password"
+		}
+		return Secret{name, strings.Join([]string{"elastic", c.Elasticsearch, c.Kibana, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), kind}
+	case s.SIEM.Wazuh != nil:
+		c := s.SIEM.Wazuh
+		return Secret{c.PasswordEnv, strings.Join([]string{"wazuh", c.API, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), "password"}
+	}
+	return Secret{}
+}
+
+// Secrets lists everything that a run without a person needs.
+func (s *Suite) Secrets() []Secret {
+	var out []Secret
+	if x := s.Secret(); x.Name != "" {
+		out = append(out, x)
+	}
+	if s.Notify != nil {
+		if e := s.Notify.Email; e != nil && e.PasswordEnv != "" {
+			out = append(out, Secret{e.PasswordEnv, strings.Join([]string{"email", e.Server, e.User, e.CAFile}, "\n"), "password of the mail account"})
+		}
+		if c := s.Notify.Slack; c != nil {
+			out = append(out, Secret{c.WebhookEnv, "slack", "address of the Slack webhook"})
+		}
+	}
+	return out
 }
 
 // Connect opens the SIEM of the suite.

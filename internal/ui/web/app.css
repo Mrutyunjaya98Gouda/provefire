@@ -38,7 +38,7 @@ main:focus { outline: 0; }
 .brand { display: flex; align-items: center; gap: 10px; color: #fff; font-weight: 700; font-size: 20px; text-decoration: none; }
 .brand img { width: 30px; height: 30px; border: 1px solid var(--rail); border-radius: 7px; }
 nav { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; }
-nav a { color: #fff; text-decoration: none; padding: 10px 12px; border-radius: 8px; }
+nav a { color: #fff; text-decoration: none; padding: 10px 11px; border-radius: 8px; }
 nav a:hover { background: var(--field-2); }
 nav a[aria-current] { background: var(--glow); color: #17301a; font-weight: 700; }
 
@@ -53,7 +53,7 @@ nav a[aria-current] { background: var(--glow); color: #17301a; font-weight: 700;
 /* the board: one line for each alarm, from the test to the bell */
 .board { margin-top: 32px; }
 .board li + li { border-top: 1px solid var(--field-2); }
-.lane { display: grid; grid-template-columns: minmax(190px, 1.15fr) minmax(0, 3fr) 178px; align-items: center; gap: 20px; padding: 10px 12px; margin-inline: -12px; color: #fff !important; text-decoration: none; border-radius: 10px; min-height: 64px; }
+.lane { display: grid; grid-template-columns: minmax(190px, 1.15fr) minmax(0, 3fr) 178px; align-items: center; gap: 20px; padding: 10px 11px; margin-inline: -12px; color: #fff !important; text-decoration: none; border-radius: 10px; min-height: 64px; }
 a.lane:hover { background: var(--field-2); }
 .lane.head { min-height: 0; font-size: 15px; color: var(--dim) !important; align-items: end; }
 .lane b { display: block; font-weight: 600; line-height: 1.3; }
@@ -151,7 +151,7 @@ label.item, label.item:not(:has(> :nth-child(3))) { grid-template-columns: 28px 
 input[type=checkbox], input[type=radio] { width: 24px; height: 24px; margin: 0; accent-color: var(--go); flex: none; }
 
 form { display: grid; gap: 22px; max-width: 680px; }
-.f { display: grid; gap: 6px; }
+.f { display: grid; gap: 6px; align-content: start; }
 .f label, legend { font-weight: 700; }
 .f small { color: var(--soft); font-size: 15px; }
 input:not([type=checkbox]):not([type=radio]), select { font: inherit; min-height: 48px; width: 100%; padding: 8px 14px; border: 2px solid #71837d; border-radius: 10px; background: #fff; color: var(--ink); }
@@ -159,6 +159,7 @@ input:not([type=checkbox]):not([type=radio]), select { font: inherit; min-height
 .pick { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px; margin-top: 8px; }
 .pick label { display: flex; gap: 12px; align-items: flex-start; border: 2px solid var(--line); border-radius: 12px; padding: 14px 16px; cursor: pointer; font-weight: 400; }
 .pick label:has(:checked) { border-color: var(--go); background: var(--wash); }
+.inset { margin-left: 38px; }
 .agree { display: flex; gap: 14px; align-items: flex-start; }
 .steps { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-top: 18px; color: var(--dim); }
 .steps li { display: flex; gap: 8px; align-items: center; }
@@ -199,6 +200,7 @@ thead th { border-top: 0; color: var(--soft); font-weight: 400; }
   .item > :first-child:not(input) { grid-column: 1 / -1; }
   label.item, label.item:not(:has(> :nth-child(3))) { grid-template-columns: 28px minmax(0, 1fr); }
   label.item .badge { grid-column: 2; justify-self: start; }
+  .inset { margin-left: 0; }
   .facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .facts dd { margin-bottom: 10px; }
 }

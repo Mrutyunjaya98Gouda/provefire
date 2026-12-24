@@ -507,6 +507,65 @@ async function past() {
   h("aside.side.stack.tight", null, h("h2", null, "All runs"), runList(S.runs.length))))];
 }
 
+// ---- daily check ----
+
+async function daily() {
+  if (!S.ready) return welcome();
+  const d = await api("GET", "daily"), on = d.plan.on, form = h("form", null), bad = h(".alert", { role: "alert", hidden: true });
+  const f = (id, label, o = {}) => { const i = h("input", { id: "d-" + id, type: o.type || "text", placeholder: o.placeholder, autocomplete: "off", spellcheck: "false" }); i.value = o.value || ""; return [i, h(".f", null, h("label", { for: "d-" + id }, label), i, o.help && h("small", null, o.help))]; };
+  const part = (checked, title, text, inner) => {
+    const box = h("input", { type: "checkbox", checked }), more = h(".stack.inset", { hidden: !checked }, inner);
+    box.addEventListener("change", () => { more.hidden = !box.checked; });
+    return [box, h(".stack", null, h("label.agree", null, box, h("span", null, h("b", null, title), h("br"), h("span.muted", null, text))), more)];
+  };
+  const [at, atField] = f("at", "Time of the check", { type: "time", value: d.plan.at || "07:00", help: "By the clock of this computer. If it is switched off at that time, the check runs when it is on again, where the system supports that." });
+  const [server, serverField] = f("server", "Mail server", { value: d.email.server, placeholder: "smtp.example.com:587", help: "Name and port. The connection must be encrypted." });
+  const [from, fromField] = f("from", "Sender", { value: d.email.from, placeholder: "provefire@example.com" });
+  const [to, toField] = f("to", "Who gets the message?", { value: d.email.to, placeholder: "it@example.com, boss@example.com" });
+  const [user, userField] = f("user", "User name at the mail server", { value: d.email.user, help: "Leave it empty if the server needs no sign-in." });
+  const hold = (k) => d.keeps.includes(k) && !d.missing.includes(k);
+  const [password, passwordField] = f("password", "Password of the mail account", { type: "password", help: hold("password of the mail account") ? "Leave it empty to keep the one you entered before." : "" });
+  const [hook, hookField] = f("hook", "Address of the Slack webhook", { type: "password", placeholder: "https://hooks.slack.com/services/...", help: (d.slack && hold("address of the Slack webhook") ? "Leave it empty to keep the one you entered before. " : "") + "Your Slack administrator can make one. It is a secret, like a password." });
+  const [mail, mailPart] = part(Boolean(d.email.server), "By email", "Through your company's mail server", [h(".two", null, serverField, fromField), toField, h(".two", null, userField, passwordField)]);
+  const [slack, slackPart] = part(d.slack, "By Slack", "Into one channel", [hookField]);
+  const keep = h("input", { type: "checkbox", id: "d-keep", checked: on });
+  const save = h("button", null, on ? "Save the changes" : d.cron ? "Save" : "Start the daily check");
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    bad.hidden = true;
+    try {
+      await api("POST", "daily", { at: at.value, slack: slack.checked, webhook: slack.checked ? hook.value : "", keep: keep.checked, plan: S.plan,
+        ...(mail.checked && { email: { server: server.value, from: from.value, to: to.value, user: user.value, password: password.value } }) });
+      say("Saved");
+      await show();
+    } catch (x) {
+      if (x.changed) { notice = ["Nothing was saved", x.message]; await show(); return; }
+      bad.textContent = cap(x.message);
+      bad.hidden = Boolean(gone);
+    }
+    save.disabled = false;
+  });
+  const off = busy("Stop the daily check", ".quiet", async () => { await api("POST", "daily/off", {}); say("The daily check is off"); await show(); });
+  const trial = busy("Send a trial message", ".quiet", async () => { await api("POST", "daily/try", {}); say("Sent. Look whether it arrived."); });
+  put(form, h("h2", null, on ? "Settings" : "Set it up"), !d.cron && atField, h("fieldset.stack", null, h("legend", null, "Who hears of a problem?"), mailPart, slackPart),
+    S.system.needs_secret && !S.system.has_secret ? secretForm()
+      : h("label.agree", null, keep, h("span", null, "ProveFire may keep what it needs to work without me, in a file that only this account can read: ", h("b", null, "the passwords and keys of the alarm system and of the messages"), ". Stopping the daily check deletes this file.")),
+    h(".row", null, save), bad);
+  const title = on ? `Checked every day at ${d.plan.at}` : d.last && d.cron ? "The daily check" : "No daily check is planned";
+  const facts = [d.last ? `The last one was ${when(d.last)}.` : on && "It has not run yet.", d.open > 0 && `${n(d.open, "problem")} ${d.open === 1 ? "is" : "are"} open.`, on && !d.email.server && !d.slack && "Nobody gets a message, so look here now and then."].filter(Boolean).join(" ");
+  return ["Daily check", field(h("h1", null, title), h("p.lead", null, "Alarms break silently. The daily check tests them every day, and you only hear from it when something stops working."), facts && h("p.note", null, facts)),
+    body(h(".split", null, h(".stack", null,
+      d.late && h(".alert", { role: "alert" }, h("h3", null, "The daily check did not run"), h("p", null, "It is planned, but the last one is more than a day ago. Was this computer switched off?")),
+      d.undelivered && h(".alert", { role: "alert" }, h("h3", null, "The last message did not arrive"), h("p", null, d.undelivered)),
+      d.other && h(".alert", null, h("p", null, "This computer already checks other settings each day: ", h("code", null, d.plan.suite), ". If you start it here, these take their place.")),
+      d.plan.note && h(".alert.plain", null, h("p", null, d.plan.note)),
+      d.cron && h(".alert.plain.stack", null, h("h3", null, "This system needs one step by hand"), h("p", null, "ProveFire cannot plan the start here by itself. Save the settings below, then add this line to the plan of your computer (crontab):"), h("pre", null, d.cron)),
+      form, h(".row", null, (d.email.server || d.slack) && trial[0], on && off[0]), trial[1], off[1]),
+    h("aside.side.stack", null, h("h2", null, "What a message says"), h("p", null, "Only which test, which computer and what kind of problem. No commands, no error texts and no passwords, because others could read it."),
+      h("p", null, "You get one when something breaks or could not be tested, one when all of it works again, and a reminder each week as long as a problem is open."), h("h2", null, "What it may do"), h("p", null, "The same as you: only approved tests, only on permitted computers, and only until the permission ends. You hear of that a week before."))))];
+}
+
 // ---- coverage ----
 
 const TACTIC = { "initial-access": "Getting in", execution: "Running programs", persistence: "Staying in", "privilege-escalation": "Getting more rights", stealth: "Hiding", "defense-impairment": "Weakening the defense", "credential-access": "Stealing passwords", discovery: "Looking around",
@@ -831,8 +890,8 @@ function setup(step) {
 
 // ---- frame ------------------------------------------------------------------
 
-const PAGES = { results, run: alarm, blind, history: past, coverage, check, tests, test, permission, setup };
-const NAV = [["results", "Results"], ["check", "Run a check"], ["blind", "Blind spots"], ["history", "History"], ["coverage", "Coverage"], ["tests", "Tests"], ["permission", "Permission"]];
+const PAGES = { results, run: alarm, blind, history: past, daily, coverage, check, tests, test, permission, setup };
+const NAV = [["results", "Results"], ["check", "Run a check"], ["blind", "Blind spots"], ["history", "History"], ["daily", "Daily check"], ["coverage", "Coverage"], ["tests", "Tests"], ["permission", "Permission"]];
 const load = async () => { S = await api("GET", "state"); };
 
 let turn = 0, lastPage = "";

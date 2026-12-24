@@ -42,6 +42,11 @@ func TestMain(m *testing.M) {
 // writes into that file itself, which stands in for a sensor and a rule.
 func bench(t *testing.T, attack string) *started {
 	t.Helper()
+	return benchWith(t, attack, Options{})
+}
+
+func benchWith(t *testing.T, attack string, o Options) *started {
+	t.Helper()
 	dir := t.TempDir()
 	for _, d := range []string{"root/tmp", "root/var/tmp"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
@@ -61,7 +66,8 @@ func bench(t *testing.T, attack string) *started {
 			t.Fatal(err)
 		}
 	}
-	return serve(t, Options{Suite: filepath.Join(dir, "suite.yaml"), Self: []string{os.Args[0], "agent"}, Local: true})
+	o.Suite, o.Self, o.Local = filepath.Join(dir, "suite.yaml"), []string{os.Args[0], "agent"}, true
+	return serve(t, o)
 }
 
 const loudAndSilent = `  - {id: loud, change: none, run: [sh, -c, 'echo "{\"rule\":\"R\",\"cwd\":\"$PWD\"}" >> @/alerts']}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/atomic"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/daily"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/history"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
@@ -78,6 +79,10 @@ func (a *app) routes() http.Handler {
 	m.HandleFunc("GET /api/blind-spots/{name}", a.watched)
 	m.Handle("GET /api/history", answer(a.past))
 	m.Handle("GET /api/coverage", answer(a.coverage))
+	m.Handle("GET /api/daily", answer(a.daily))
+	m.Handle("POST /api/daily", answer(a.setDaily))
+	m.Handle("POST /api/daily/off", answer(a.dailyOff))
+	m.Handle("POST /api/daily/try", answer(a.tryMessage))
 	m.Handle("POST /api/blind-spots", answer(a.startWatch))
 	m.Handle("POST /api/run", answer(a.start))
 	m.Handle("POST /api/stop", answer(a.stop))
@@ -248,37 +253,23 @@ func (a *app) state(context.Context, nothing) (any, error) {
 	return st, nil
 }
 
-// secretSource says which secret a suite needs and to which address it goes.
-func secretSource(s *check.Suite) (name, address, kind string) {
-	switch {
-	case s.SIEM.Elastic != nil:
-		c := s.SIEM.Elastic
-		name, kind = c.APIKeyEnv, "API key"
-		if name == "" {
-			name, kind = c.PasswordEnv, "password"
-		}
-		return name, strings.Join([]string{"elastic", c.Elasticsearch, c.Kibana, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), kind
-	case s.SIEM.Wazuh != nil:
-		c := s.SIEM.Wazuh
-		return c.PasswordEnv, strings.Join([]string{"wazuh", c.API, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), "password"
-	}
-	return "", "", ""
-}
-
 // getenv offers the secret that was typed into the page under the name that the
-// suite uses, but only for the address that it was typed for.
+// suite uses, but only for the address that it was typed for. Then come the
+// environment and what the person let ProveFire keep.
 func (a *app) getenv(s *check.Suite, h held) func(string) string {
-	name, address, _ := secretSource(s)
+	need := s.Secret()
+	kept := daily.Getenv(a.store.dir(), s, a.o.Getenv)
 	return func(k string) string {
-		if k == name && h.value != "" && h.address == address {
+		if k == need.Name && h.value != "" && h.address == need.Address {
 			return h.value
 		}
-		return a.o.Getenv(k)
+		return kept(k)
 	}
 }
 
 func (a *app) system(s *check.Suite) systemJSON {
-	name, _, kind := secretSource(s)
+	need := s.Secret()
+	name, kind := need.Name, need.Kind
 	out := systemJSON{Kind: "files", SecretName: kind, NeedsSecret: name != ""}
 	switch {
 	case s.SIEM.Elastic != nil:

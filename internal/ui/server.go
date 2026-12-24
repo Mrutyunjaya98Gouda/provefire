@@ -34,6 +34,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/daily"
 )
 
 //go:embed web
@@ -52,6 +54,8 @@ type Options struct {
 	Open func(path string) error
 	Out  io.Writer
 	Port int
+	// Planner is only set in tests. Otherwise the one of the system is used.
+	Planner daily.Planner
 }
 
 const securityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"

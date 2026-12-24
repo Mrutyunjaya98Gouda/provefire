@@ -300,7 +300,7 @@ func (a *app) connect(ctx context.Context, in Setup) (any, error) {
 			}
 		}
 	}
-	_, address, _ := secretSource(su)
+	address := su.Secret().Address
 	if in.Secret != "" {
 		h = held{in.Secret, address}
 	}
@@ -378,8 +378,7 @@ func (a *app) setSecret(ctx context.Context, in secretIn) (any, error) {
 	if in.Plan != f.plan {
 		return nil, errChanged
 	}
-	_, address, _ := secretSource(f.suite)
-	h := held{in.Secret, address}
+	h := held{in.Secret, f.suite.Secret().Address}
 	if err := a.tryOut(ctx, f.suite, h); err != nil {
 		return nil, plain(err)
 	}
