@@ -18,6 +18,7 @@ jobs:
       # PATH can be an older one of the runner, which formats differently.
       - run: test -z "$("$(go env GOROOT)/bin/gofmt" -l .)" && go vet ./...
       - run: go test -race ./...
+        env: {PROVEFIRE_TEST_BROWSER: google-chrome} # without it, the tests in a browser are skipped if there is none
       - name: The same tests as root
         run: sudo env "PATH=$PATH" go test ./...
       - name: Fuzz everything that reads files
@@ -31,7 +32,7 @@ jobs:
         run: |
           ./build.sh 0.0.0-ci && cp dist/SHA256SUMS /tmp/first
           (cd dist && sha256sum -c SHA256SUMS)
-          ./build.sh 0.0.0-ci && diff <(grep linux /tmp/first) <(grep linux dist/SHA256SUMS)
+          ./build.sh 0.0.0-ci && diff <(grep -v cdx /tmp/first) <(grep -v cdx dist/SHA256SUMS)
   arm64:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -40,6 +41,18 @@ jobs:
         with: {persist-credentials: false}
       - run: go test -race ./...
       - run: sudo env "PATH=$PATH" go test ./...
+  # The tested machines run Linux. The person in front of the browser may not.
+  desktop:
+    strategy:
+      fail-fast: false
+      matrix: {os: [windows-2025, macos-15]}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: go vet ./...
+      - run: go test ./...
   lab:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
