@@ -1,6 +1,6 @@
 # Security
 
-Please report a weakness privately to the owner of this repository, not in a public issue. There has been no independent security review.
+Please report a weakness privately, not in a public issue: on the [Security tab](https://github.com/Mrutyunjaya98Gouda/provefire/security) with "Report a vulnerability". If that button is missing, open an issue that only asks for a private contact. There has been no independent security review.
 
 ## What is protected, and how it is tested
 
