@@ -188,6 +188,269 @@
    "command": "cat /etc/shells \n",
    "exit": 0,
    "cleaned": true
+  },
+  {
+   "name": "Clear Bash history (cat dev/null)",
+   "techniques": [
+    "T1070.003"
+   ],
+   "rule": "pf-art-b1251c35",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/cat",
+    "/usr/bin/dash"
+   ],
+   "command": "cat /dev/null > ~/.bash_history\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Clear Bash history (truncate)",
+   "techniques": [
+    "T1070.003"
+   ],
+   "rule": "pf-art-47966a1d",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/truncate"
+   ],
+   "command": "truncate -s0 ~/.bash_history\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Command line scripts",
+   "techniques": [
+    "T1059.004"
+   ],
+   "rule": "pf-art-b04ed73c",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/seq",
+    "/usr/bin/sleep"
+   ],
+   "command": "for i in $(seq 1 5); do echo \"$i, Atomic Red Team was here!\"; sleep 1; done\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Current kernel information enumeration",
+   "techniques": [
+    "T1059.004"
+   ],
+   "rule": "pf-art-3a53734a",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/uname"
+   ],
+   "command": "uname -srm\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Disable history collection",
+   "techniques": [
+    "T1690"
+   ],
+   "rule": "pf-art-4eafdb45",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/whoami"
+   ],
+   "command": "export HISTCONTROL=ignoreboth\nwhoami\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Discover System Language with localectl",
+   "techniques": [
+    "T1614.001"
+   ],
+   "rule": "pf-art-07ce871a",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/localectl"
+   ],
+   "command": "localectl status\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "Do reconnaissance for files that have the setgid bit set",
+   "techniques": [
+    "T1548.001"
+   ],
+   "rule": "pf-art-3fb46e17",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/find"
+   ],
+   "command": "find /usr/bin -perm -2000\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Do reconnaissance for files that have the setuid bit set",
+   "techniques": [
+    "T1548.001"
+   ],
+   "rule": "pf-art-8e36da01",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/find"
+   ],
+   "command": "find /usr/bin -perm -4000\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Enumerate Kernel Driver Files (Linux)",
+   "techniques": [
+    "T1652"
+   ],
+   "rule": "pf-art-13c0fef5",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/find",
+    "/usr/bin/uname"
+   ],
+   "command": "find /lib/modules/$(uname -r)/kernel/drivers -name \"*.ko*\"\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "Environment variables discovery on freebsd, macos and linux",
+   "techniques": [
+    "T1082"
+   ],
+   "rule": "pf-art-fcbdd43f",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/env"
+   ],
+   "command": "env\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Examine password complexity policy - Ubuntu",
+   "techniques": [
+    "T1201"
+   ],
+   "rule": "pf-art-085fe567",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/cat"
+   ],
+   "command": "cat /etc/pam.d/common-password\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Identifying Network Shares - Linux",
+   "techniques": [
+    "T1083"
+   ],
+   "rule": "pf-art-361fe49d",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/findmnt"
+   ],
+   "command": "findmnt -t nfs\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Obfuscated command line scripts",
+   "techniques": [
+    "T1059.004"
+   ],
+   "rule": "pf-art-5bec4cc8",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/base64",
+    "/usr/bin/bash",
+    "/usr/bin/dash",
+    "/usr/bin/id",
+    "/usr/bin/uname"
+   ],
+   "command": "[ \"$(uname)\" = 'FreeBSD' ] && encodecmd=\"b64encode -r -\" && decodecmd=\"b64decode -r\" || encodecmd=\"base64 -w 0\" && decodecmd=\"base64 -d\"\nART=$(echo -n \"id\" | $encodecmd)\necho \"\\$ART=$ART\"\necho -n \"$ART\" | $decodecmd |/bin/bash\nunset ART\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Remote System Discovery - netstat",
+   "techniques": [
+    "T1018"
+   ],
+   "rule": "pf-art-d2791d72",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/grep",
+    "/usr/bin/netstat"
+   ],
+   "command": "netstat -r | grep default\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Search Through sh History",
+   "techniques": [
+    "T1552.003"
+   ],
+   "rule": "pf-art-d87d3b94",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/cat",
+    "/usr/bin/dash",
+    "/usr/bin/grep"
+   ],
+   "command": "cat ~/.history | grep -e '-p ' -e 'pass' -e 'ssh' > ~/loot.txt\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "System Service Discovery - Linux init scripts",
+   "techniques": [
+    "T1007"
+   ],
+   "rule": "pf-art-8f2a5d2b",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/ls"
+   ],
+   "command": "echo \"[*] Listing SysV init scripts (/etc/init.d):\"\nif [ -d /etc/init.d ]; then ls -l /etc/init.d; else echo \"/etc/init.d not present on this system\"; fi\necho\necho \"[*] Listing runlevel directories (/etc/rc*.d):\"\nls -ld /etc/rc*.d 2>/dev/null || echo \"No /etc/rc*.d directories found\"\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Use Space Before Command to Avoid Logging to History",
+   "techniques": [
+    "T1070.003"
+   ],
+   "rule": "pf-art-53b03a54",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/hostname",
+    "/usr/bin/whoami"
+   ],
+   "command": "hostname\nwhoami\n",
+   "exit": 0,
+   "cleaned": true
   }
  ],
  "wazuh": [
@@ -377,6 +640,269 @@
     "/usr/bin/cat"
    ],
    "command": "cat /etc/shells \n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Clear Bash history (cat dev/null)",
+   "techniques": [
+    "T1070.003"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/cat",
+    "/usr/bin/dash"
+   ],
+   "command": "cat /dev/null > ~/.bash_history\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Clear Bash history (truncate)",
+   "techniques": [
+    "T1070.003"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/truncate"
+   ],
+   "command": "truncate -s0 ~/.bash_history\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Command line scripts",
+   "techniques": [
+    "T1059.004"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/seq",
+    "/usr/bin/sleep"
+   ],
+   "command": "for i in $(seq 1 5); do echo \"$i, Atomic Red Team was here!\"; sleep 1; done\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Current kernel information enumeration",
+   "techniques": [
+    "T1059.004"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/uname"
+   ],
+   "command": "uname -srm\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Disable history collection",
+   "techniques": [
+    "T1690"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/whoami"
+   ],
+   "command": "export HISTCONTROL=ignoreboth\nwhoami\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Discover System Language with localectl",
+   "techniques": [
+    "T1614.001"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/localectl"
+   ],
+   "command": "localectl status\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "Do reconnaissance for files that have the setgid bit set",
+   "techniques": [
+    "T1548.001"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/find"
+   ],
+   "command": "find /usr/bin -perm -2000\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Do reconnaissance for files that have the setuid bit set",
+   "techniques": [
+    "T1548.001"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/find"
+   ],
+   "command": "find /usr/bin -perm -4000\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Enumerate Kernel Driver Files (Linux)",
+   "techniques": [
+    "T1652"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/find",
+    "/usr/bin/uname"
+   ],
+   "command": "find /lib/modules/$(uname -r)/kernel/drivers -name \"*.ko*\"\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "Environment variables discovery on freebsd, macos and linux",
+   "techniques": [
+    "T1082"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/env"
+   ],
+   "command": "env\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Examine password complexity policy - Ubuntu",
+   "techniques": [
+    "T1201"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/cat"
+   ],
+   "command": "cat /etc/pam.d/common-password\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Identifying Network Shares - Linux",
+   "techniques": [
+    "T1083"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/findmnt"
+   ],
+   "command": "findmnt -t nfs\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Obfuscated command line scripts",
+   "techniques": [
+    "T1059.004"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/base64",
+    "/usr/bin/bash",
+    "/usr/bin/dash",
+    "/usr/bin/id",
+    "/usr/bin/uname"
+   ],
+   "command": "[ \"$(uname)\" = 'FreeBSD' ] && encodecmd=\"b64encode -r -\" && decodecmd=\"b64decode -r\" || encodecmd=\"base64 -w 0\" && decodecmd=\"base64 -d\"\nART=$(echo -n \"id\" | $encodecmd)\necho \"\\$ART=$ART\"\necho -n \"$ART\" | $decodecmd |/bin/bash\nunset ART\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Remote System Discovery - netstat",
+   "techniques": [
+    "T1018"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/grep",
+    "/usr/bin/netstat"
+   ],
+   "command": "netstat -r | grep default\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Search Through sh History",
+   "techniques": [
+    "T1552.003"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/cat",
+    "/usr/bin/dash",
+    "/usr/bin/grep"
+   ],
+   "command": "cat ~/.history | grep -e '-p ' -e 'pass' -e 'ssh' > ~/loot.txt\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "System Service Discovery - Linux init scripts",
+   "techniques": [
+    "T1007"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/ls"
+   ],
+   "command": "echo \"[*] Listing SysV init scripts (/etc/init.d):\"\nif [ -d /etc/init.d ]; then ls -l /etc/init.d; else echo \"/etc/init.d not present on this system\"; fi\necho\necho \"[*] Listing runlevel directories (/etc/rc*.d):\"\nls -ld /etc/rc*.d 2>/dev/null || echo \"No /etc/rc*.d directories found\"\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Use Space Before Command to Avoid Logging to History",
+   "techniques": [
+    "T1070.003"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/hostname",
+    "/usr/bin/whoami"
+   ],
+   "command": "hostname\nwhoami\n",
    "exit": 0,
    "cleaned": true
   }

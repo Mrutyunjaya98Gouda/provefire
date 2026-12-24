@@ -20,6 +20,7 @@ main() {
     linux-*)
       if have apt-get && have dpkg; then kind=.deb
       elif have rpm && { have dnf || have yum || have zypper; }; then kind=.rpm; fi ;;
+    *) ;;
   esac
   file=provefire-$version-$target$kind
 

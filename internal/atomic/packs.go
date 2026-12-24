@@ -66,7 +66,7 @@ var Packs = []Pack{
 		{"2a9b677d-a230-44f4-ad86-782df1ef108c", "T1033", "8e34260509c05f1c79cda614d1c270efd7f37a346819f8547aa9c7ef4b39c891",
 			"Seeing who is signed in", "Intruders look who else is on the computer before they do anything noticeable."},
 	}},
-	{ID: "linux-system", System: drill.Linux, Title: "A closer look at a Linux computer", About: "What intruders look up once they are in: versions, settings, shared folders and start scripts.", Tests: []Basic{
+	{ID: "linux-system", System: drill.Linux, Title: "A closer look at a Linux computer", About: "What intruders look up once they are in: versions, settings, shared folders and start scripts.", Tried: true, Tests: []Basic{
 		{"3a53734a-9e26-4f4b-ad15-059e767f5f14", "T1059.004", "d855d6b683ba9c2e3d2609f9df520f5eac953dc1f7b6f044524dae1e3e944271",
 			"Reading the version of the system core", "Shows an intruder which known weaknesses the computer may have."},
 		{"fcbdd43f-f4ad-42d5-98f3-0218097e2720", "T1082", "d90f994db42cb8ea560be53f92e68fdf69516e165a126e1deb277f4033c23b3d",
@@ -84,7 +84,7 @@ var Packs = []Pack{
 		{"085fe567-ac84-47c7-ac4c-2688ce28265b", "T1201", "074e8dd142189008ef5aa670329cd45ffca3223609f5e6daaf610a08141a7373",
 			"Reading the rules for new passwords", "Intruders read the password rules before they guess passwords."},
 	}},
-	{ID: "linux-traces", System: drill.Linux, Title: "Disguise and hidden traces", About: "How intruders scramble commands and keep them out of the history. Everything happens in the test's own folder.", Tests: []Basic{
+	{ID: "linux-traces", System: drill.Linux, Title: "Disguise and hidden traces", About: "How intruders scramble commands and keep them out of the history. Everything happens in the test's own folder.", Tried: true, Tests: []Basic{
 		{"5bec4cc8-f41e-437b-b417-33ff60acf9af", "T1059.004", "1c57f96a1727bd334c041b22b50977f8b4289e033062bd8e33a1c1863ca56c73",
 			"Running a disguised command", "Intruders scramble commands so that they look like nonsense. The hidden command only shows the user's own name and number."},
 		{"b04ed73c-7d43-4dc8-b563-a2fc595cba1a", "T1059.004", "b231fcd2c792bde9add93e0b736cae44c0c86a1493ae000b6e8aac4bc0c883d1",
@@ -98,7 +98,7 @@ var Packs = []Pack{
 		{"47966a1d-df4f-4078-af65-db6d9aa20739", "T1070.003", "48d09c452f4503572c78c1f29ed402adc227659be06bbf63cf517c0df0317ed6",
 			"Cutting the command history to nothing", "Another way to remove traces, also in the test's own folder."},
 	}},
-	{ID: "linux-rights", System: drill.Linux, Title: "Looking for rights and passwords", About: "How intruders look for more rights and for passwords. Real passwords are not touched.", Tests: []Basic{
+	{ID: "linux-rights", System: drill.Linux, Title: "Looking for rights and passwords", About: "How intruders look for more rights and for passwords. Real passwords are not touched.", Tried: true, Tests: []Basic{
 		{"8e36da01-cd29-45fd-be72-8a0fcaad4481", "T1548.001", "e8e1ad6b0ee30997b855198d3521c9596a9dc7bee3143ea0324c6d5a73085421",
 			"Looking for programs with an owner's rights", "A weakness in such a program can give an intruder full control."},
 		{"3fb46e17-f337-4c14-9f9a-a471946533e2", "T1548.001", "c9415d48b8956c39576fb683ea3d28fbf5bad69437b78cf7bcc3cdf607547764",

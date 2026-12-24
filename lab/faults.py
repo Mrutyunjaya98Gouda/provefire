@@ -3,7 +3,7 @@
 often ProveFire names the right step. Needs lab/up.sh. Uses only the standard
 library. Usage: faults.py elastic|wazuh|splunk
 Splunk needs lab/splunk.sh instead."""
-import base64, json, os, pathlib, ssl, hashlib, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import base64, http.client, json, os, pathlib, socket, ssl, hashlib, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 LAB = pathlib.Path(__file__).resolve().parent
 TOOL = LAB.parent / "provefire"
@@ -200,17 +200,21 @@ def splunk_lab():
     password = secret(".env.splunk", "SPLUNK_PASSWORD")
     env = {"SPLUNK_PASSWORD": password}
     t = (LAB / "splunk.yaml").read_text().replace("@PIN@", pin)
-    base = "https://127.0.0.1:8089/servicesNS/nobody/search/"
-    trust = ssl._create_unverified_context()  # the certificate that Splunk made for itself, on this machine
+    # Splunk made its certificate for itself, with this name in it.
+    trust = ssl.create_default_context(cadata=pem)
+    trust.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    trust.verify_flags &= ~ssl.VERIFY_X509_STRICT
 
     def api(method, path, ok=(), **form):
-        req = urllib.request.Request(base + path, method=method, data=urllib.parse.urlencode(form).encode() if method == "POST" else None)
-        req.add_header("Authorization", "Basic " + base64.b64encode(f"admin:{password}".encode()).decode())
-        try:
-            urllib.request.urlopen(req, timeout=60, context=trust).read()
-        except urllib.error.HTTPError as e:
-            if e.code not in ok:
-                raise SystemExit(f"{method} {path}: {e.code} {e.read()[:500]}")
+        c = http.client.HTTPSConnection("SplunkServerDefaultCert", 8089, timeout=60)
+        c.sock = trust.wrap_socket(socket.create_connection(("127.0.0.1", 8089), 60), server_hostname="SplunkServerDefaultCert")
+        c.request(method, "/servicesNS/nobody/search/" + path, urllib.parse.urlencode(form) if method == "POST" else None, {
+            "Authorization": "Basic " + base64.b64encode(f"admin:{password}".encode()).decode(), "Content-Type": "application/x-www-form-urlencoded"})
+        r = c.getresponse()
+        text = r.read()
+        c.close()
+        if r.status >= 300 and r.status not in ok:
+            raise SystemExit(f"{method} {path}: {r.status} {text[:500]}")
 
     def saved(name, search, **change):
         api("DELETE", "saved/searches/" + urllib.parse.quote(name), ok=(404,))
