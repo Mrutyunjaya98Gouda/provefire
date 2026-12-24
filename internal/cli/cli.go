@@ -198,34 +198,41 @@ func (e Env) plan(_ context.Context, args []string) (int, error) {
 	if err != nil {
 		return check.ExitUsage, err
 	}
+	if err := r.CheckDrills(); err != nil {
+		return check.ExitUsage, err
+	}
 	for _, c := range r.Suite.Checks {
-		found := false
-		for _, d := range r.Drills {
-			if d.ID != c.Drill {
-				continue
-			}
-			found = true
-			if err := r.Scope.AllowDrill(d); err != nil {
-				return check.ExitUsage, err
-			}
-			fmt.Fprintf(e.Out, "%s, expecting rule %s\n  why it is safe: %s\n", d.Name, c.Rule, d.Safe)
-			for _, set := range []struct {
-				kind string
-				vs   []drill.Variant
-			}{{"attack", d.Attack}, {"look-alike", d.Lookalike}} {
-				for _, v := range set.vs {
-					fmt.Fprintf(e.Out, "  %-10s %s: %q\n", set.kind, v.ID, v.Run)
-					for _, x := range v.Creates {
-						fmt.Fprintf(e.Out, "             creates and removes %s\n", x)
-					}
-				}
+		on := c.Targets
+		if len(on) == 0 {
+			for _, t := range r.Suite.Targets {
+				on = append(on, t.Name)
 			}
 		}
-		if !found {
-			return check.ExitUsage, fmt.Errorf("there is no drill %q", c.Drill)
+		for _, d := range r.Drills {
+			if d.ID == c.Drill {
+				fmt.Fprintf(e.Out, "%s, on %s, expecting rule %s\n  risk: %s\n  why it is safe: %s\n", report.Clean(d.Name),
+					strings.Join(on, ", "), report.Clean(c.Rule), d.Risk, report.Clean(d.Safe))
+				e.planVariants("attack", d.Attack)
+				e.planVariants("look-alike", d.Lookalike)
+			}
 		}
 	}
 	return 0, nil
+}
+
+func (e Env) planVariants(kind string, vs []drill.Variant) {
+	for _, v := range vs {
+		fmt.Fprintf(e.Out, "  %-10s %s: %q\n", kind, v.ID, v.Run)
+		for _, x := range v.Prepare {
+			fmt.Fprintf(e.Out, "             first: %q\n", x)
+		}
+		for _, x := range v.Env {
+			fmt.Fprintf(e.Out, "             with %q\n", x)
+		}
+		for _, x := range v.Creates {
+			fmt.Fprintf(e.Out, "             creates and removes %q\n", x)
+		}
+	}
 }
 
 func (e Env) doctor(ctx context.Context, args []string) (int, error) {
@@ -245,6 +252,18 @@ func (e Env) doctor(ctx context.Context, args []string) (int, error) {
 		}
 		fmt.Fprintf(e.Out, word+format+"\n", a...)
 	}
+	if err := r.CheckDrills(); err != nil {
+		say(false, "drills: %v", err)
+	} else {
+		say(true, "all drills are approved")
+	}
+	for _, t := range r.Suite.Targets {
+		if err := r.Reach(ctx, t); err != nil {
+			say(false, "machine %s: %v", t.Name, err)
+		} else {
+			say(true, "machine %s answers and is in the scope", t.Name)
+		}
+	}
 	if _, err := r.SIEM.Alerts(ctx, []string{"pf0000000000000000"}); err != nil {
 		say(false, "alerts: %v", err)
 	} else {
@@ -257,6 +276,13 @@ func (e Env) doctor(ctx context.Context, args []string) (int, error) {
 		say(false, "events: %v", err)
 	default:
 		say(true, "events can be read")
+	}
+	if d := r.Suite.Delivery; d != nil {
+		if _, err := d.Find(ctx, []string{"pf0000000000000000"}); err != nil {
+			say(false, "delivery: %v", err)
+		} else {
+			say(true, "the place of delivery can be read")
+		}
 	}
 	for _, c := range r.Suite.Checks {
 		rule, err := r.SIEM.Rule(ctx, c.Rule)
@@ -304,6 +330,11 @@ func (e Env) run(ctx context.Context, args []string) (int, error) {
 	r, err := e.load(p)
 	if err != nil {
 		return check.ExitUsage, err
+	}
+	for _, path := range out {
+		if st, err := os.Stat(filepath.Dir(path)); err != nil || !st.IsDir() {
+			return check.ExitUsage, fmt.Errorf("there is no folder for the report %s", path)
+		}
 	}
 	rep, runErr := r.Run(ctx)
 	if rep == nil {

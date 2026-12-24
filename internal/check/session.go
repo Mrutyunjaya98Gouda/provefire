@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
@@ -19,6 +20,7 @@ import (
 type session struct {
 	cmd     *exec.Cmd
 	in      io.WriteCloser
+	out     io.Closer
 	replies chan reply
 	stderr  *tailBuffer
 	hello   agent.Hello
@@ -65,6 +67,8 @@ func dial(ctx context.Context, command []string) (*session, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.out = out
+	s.cmd.WaitDelay = 5 * time.Second // a helper of the command can hold the pipes
 	before := time.Now()
 	if err := s.cmd.Start(); err != nil {
 		return nil, err
@@ -123,7 +127,31 @@ func (s *session) read(ctx context.Context, v any) error {
 	}
 }
 
-func (s *session) ask(ctx context.Context, q agent.Request) (agent.Reply, error) {
+// AnswerMargin is how long an agent may take for an answer, beyond the time that
+// the drill itself is allowed to run.
+var AnswerMargin = time.Minute
+
+// kill ends a conversation that cannot go on.
+func (s *session) kill() {
+	_ = s.cmd.Process.Kill()
+	s.out.Close()
+}
+
+// ask sends one request. An agent behind a dead network never answers, so after
+// limit and AnswerMargin the session is ended.
+func (s *session) ask(ctx context.Context, limit time.Duration, q agent.Request) (agent.Reply, error) {
+	limit += AnswerMargin
+	var late atomic.Bool
+	timer := time.AfterFunc(limit, func() { late.Store(true); s.kill() })
+	defer timer.Stop()
+	a, err := s.exchange(ctx, q)
+	if err != nil && late.Load() {
+		err = fmt.Errorf("the agent did not answer within %s. It cleans up when its connection ends. Run \"provefire cleanup\" there to be sure", limit)
+	}
+	return a, err
+}
+
+func (s *session) exchange(ctx context.Context, q agent.Request) (agent.Reply, error) {
 	b, err := json.Marshal(q)
 	if err != nil {
 		return agent.Reply{}, err
@@ -145,7 +173,7 @@ func (s *session) ask(ctx context.Context, q agent.Request) (agent.Reply, error)
 // that before it is killed.
 func (s *session) close() {
 	s.in.Close()
-	timer := time.AfterFunc(20*time.Second, func() { _ = s.cmd.Process.Kill() })
+	timer := time.AfterFunc(20*time.Second, s.kill)
 	defer timer.Stop()
 	for range s.replies {
 	}

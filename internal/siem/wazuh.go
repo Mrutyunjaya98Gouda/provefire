@@ -67,6 +67,7 @@ func (l Lines) Find(ctx context.Context, tokens []string) (map[string][]map[stri
 		}
 	}
 	out := map[string][]map[string]any{}
+	unreadable := map[string]bool{}
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), maxLine)
 	for sc.Scan() {
@@ -79,9 +80,10 @@ func (l Lines) Find(ctx context.Context, tokens []string) (map[string][]map[stri
 				continue
 			}
 			var d map[string]any
-			// The last line can be half written. The next look will find it.
 			if json.Unmarshal([]byte(line), &d) == nil {
 				out[t] = append(out[t], d)
+			} else {
+				unreadable[t] = true
 			}
 		}
 	}
@@ -89,7 +91,17 @@ func (l Lines) Find(ctx context.Context, tokens []string) (map[string][]map[stri
 		_, _ = io.Copy(io.Discard, in)
 		return nil, errors.Join(err, finish())
 	}
-	return out, finish()
+	if err := finish(); err != nil {
+		return nil, err
+	}
+	// The last line can be half written. The next look will find it. If there is
+	// no next look, it must not count as silence.
+	for t := range unreadable {
+		if len(out[t]) == 0 {
+			return nil, errors.New("a line that belongs to this run is not complete JSON")
+		}
+	}
+	return out, nil
 }
 
 type limited struct {

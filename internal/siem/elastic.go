@@ -35,6 +35,7 @@ type Elastic struct {
 	es, kb        *client
 	space, events string
 	fields        []string
+	readable      map[string]bool
 }
 
 var spacePattern = regexp.MustCompile(`^[a-z0-9_-]+$`)
@@ -72,7 +73,7 @@ func NewElastic(c ElasticConfig, getenv func(string) string) (*Elastic, error) {
 	if c.Space != "default" {
 		kb.base += "/s/" + c.Space
 	}
-	return &Elastic{es: es, kb: kb, space: c.Space, events: c.EventsIndex, fields: c.TokenFields}, nil
+	return &Elastic{es: es, kb: kb, space: c.Space, events: c.EventsIndex, fields: c.TokenFields, readable: map[string]bool{}}, nil
 }
 
 func credentials(keyEnv, user, passEnv string, getenv func(string) string) (func(*http.Request), error) {
@@ -94,6 +95,10 @@ func credentials(keyEnv, user, passEnv string, getenv func(string) string) (func
 }
 
 type hits struct {
+	TimedOut bool `json:"timed_out"`
+	Shards   struct {
+		Failed int `json:"failed"`
+	} `json:"_shards"`
 	Hits struct {
 		Hits []struct {
 			Source map[string]any `json:"_source"`
@@ -106,6 +111,9 @@ const perToken = 50
 // search returns the documents for each token. The token is checked again here,
 // because a wildcard can match in an unexpected field.
 func (e *Elastic) search(ctx context.Context, index string, tokens []string, filter ...any) (map[string][]map[string]any, error) {
+	if err := e.mayRead(ctx, index); err != nil {
+		return nil, err
+	}
 	out := map[string][]map[string]any{}
 	// One request for each token keeps one noisy token from hiding another.
 	for _, t := range tokens {
@@ -122,6 +130,9 @@ func (e *Elastic) search(ctx context.Context, index string, tokens []string, fil
 		if err := e.es.call(ctx, http.MethodPost, path, q, &h); err != nil {
 			return nil, err
 		}
+		if h.TimedOut || h.Shards.Failed > 0 {
+			return nil, fmt.Errorf("elasticsearch searched only a part of %s", index)
+		}
 		for _, d := range h.Hits.Hits {
 			if b, err := json.Marshal(d.Source); err == nil && strings.Contains(string(b), t) {
 				out[t] = append(out[t], d.Source)
@@ -129,6 +140,35 @@ func (e *Elastic) search(ctx context.Context, index string, tokens []string, fil
 		}
 	}
 	return out, nil
+}
+
+// mayRead checks the rights for an index. A search leaves out an index that the
+// account may not read, and the empty answer looks like "no alert".
+func (e *Elastic) mayRead(ctx context.Context, index string) error {
+	if e.readable[index] {
+		return nil
+	}
+	var names []string
+	for _, n := range strings.Split(index, ",") {
+		// Rights on other clusters cannot be asked for here. "-name" leaves out.
+		if n != "" && !strings.HasPrefix(n, "-") && !strings.Contains(n, ":") {
+			names = append(names, n)
+		}
+	}
+	if len(names) > 0 {
+		var res struct {
+			All bool `json:"has_all_requested"`
+		}
+		q := map[string]any{"index": []any{map[string]any{"names": names, "privileges": []string{"read"}}}}
+		if err := e.es.call(ctx, http.MethodPost, "/_security/user/_has_privileges", q, &res); err != nil {
+			return fmt.Errorf("the rights for %s could not be checked: %w", index, err)
+		}
+		if !res.All {
+			return fmt.Errorf("this account may not read all of %s", index)
+		}
+	}
+	e.readable[index] = true
+	return nil
 }
 
 // Events finds the raw records.
@@ -209,9 +249,10 @@ func elasticRule(raw map[string]any) (*Rule, error) {
 	if kind := text(raw, "type"); !slices.Contains(traceable, kind) {
 		r.Untraceable = "an alert of a " + kind + " rule does not name the event that caused it"
 	}
-	if from, ok := strings.CutPrefix(text(raw, "from"), "now-"); ok {
-		r.Lookback, _ = parseDateMath(from)
-	}
+	from, ok := strings.CutPrefix(text(raw, "from"), "now-")
+	var err error
+	r.Lookback, err = parseDateMath(from)
+	r.LookbackUnknown = !ok || err != nil
 	return r, nil
 }
 

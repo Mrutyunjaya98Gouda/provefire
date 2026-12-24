@@ -86,6 +86,9 @@ func Parse(data []byte) (*Scope, error) {
 	if err := dec.Decode(&s); err != nil {
 		return nil, err
 	}
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("one file holds one scope")
+	}
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
 	if s.Schema != 1 {

@@ -29,6 +29,9 @@ type lab struct {
 	dir, alerts, log string
 	// drill, scope and suite are the texts of the three files.
 	drill, scope, suite string
+	// near is the command of the look-alike. The log sees it, the rule does not
+	// notice it.
+	near string
 }
 
 // newLab builds a pipeline out of files. The placeholder command writes its
@@ -44,6 +47,7 @@ func newLab(t *testing.T) *lab {
 	_ = os.WriteFile(l.alerts, nil, 0o600)
 	_ = os.WriteFile(l.log, nil, 0o600)
 	host, _ := os.Hostname()
+	l.near = `[sh, -c, 'echo "near $PWD" >> ` + l.log + `']`
 	l.drill = `schema: 1
 id: placeholder
 name: Placeholder
@@ -56,7 +60,7 @@ attack:
   - {id: loud, change: none, run: [sh, -c, 'echo "{\"rule\":\"R\",\"cwd\":\"$PWD\"}" >> ` + l.alerts + `']}
   - {id: silent, change: omission, run: [sh, -c, 'echo "$PWD" >> ` + l.log + `']}
 lookalike:
-  - {id: near, run: ["true"]}
+  - {id: near, run: ` + l.near + `}
 `
 	l.scope = fmt.Sprintf(`schema: 1
 owner: Test
@@ -148,7 +152,7 @@ func TestKnownGap(t *testing.T) {
 
 func TestFalseAlarm(t *testing.T) {
 	l := newLab(t)
-	l.drill = strings.Replace(l.drill, `run: ["true"]`, `run: [sh, -c, 'echo "{\"rule\":\"R\",\"cwd\":\"$PWD\"}" >> `+l.alerts+`']`, 1)
+	l.drill = strings.Replace(l.drill, l.near, `[sh, -c, 'echo "{\"rule\":\"R\",\"cwd\":\"$PWD\"}" >> `+l.alerts+`']`, 1)
 	if _, r := l.report(); r.Results[2].Status != check.StatusFalseAlarm {
 		t.Errorf("%+v", r.Results[2])
 	}

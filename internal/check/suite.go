@@ -101,6 +101,24 @@ func LoadSuite(path string) (*Suite, error) {
 	for i := range s.Drills {
 		near(&s.Drills[i])
 	}
+	for i := range s.Targets {
+		near(&s.Targets[i].HostLog)
+	}
+	if s.Delivery != nil {
+		near(&s.Delivery.File)
+	}
+	if c := s.SIEM.Elastic; c != nil {
+		near(&c.TLS.CAFile)
+	}
+	if c := s.SIEM.Wazuh; c != nil {
+		near(&c.TLS.CAFile)
+		near(&c.Alerts.File)
+		near(&c.Archives.File)
+	}
+	if c := s.SIEM.Files; c != nil {
+		near(&c.Alerts.File)
+		near(&c.Events.File)
+	}
 	return s, nil
 }
 
@@ -111,6 +129,9 @@ func ParseSuite(b []byte) (*Suite, error) {
 	dec.KnownFields(true)
 	if err := dec.Decode(&s); err != nil {
 		return nil, err
+	}
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("one file holds one suite")
 	}
 	var errs []error
 	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
@@ -159,6 +180,11 @@ func ParseSuite(b []byte) (*Suite, error) {
 			if !slices.Contains(names, t) {
 				bad("check %d names the unknown target %q", i+1, t)
 			}
+		}
+	}
+	for _, t := range names {
+		if !slices.ContainsFunc(s.Checks, func(c Check) bool { return len(c.Targets) == 0 || slices.Contains(c.Targets, t) }) {
+			bad("no check is for the target %q, so it would not be tested", t)
 		}
 	}
 	for _, g := range s.KnownGaps {

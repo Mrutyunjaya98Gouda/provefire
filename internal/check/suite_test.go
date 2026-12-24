@@ -68,3 +68,15 @@ func FuzzParseSuite(f *testing.F) {
 		}
 	})
 }
+
+// Each of these would silently test less than the person wrote.
+func TestSuiteDoesNotDropAnything(t *testing.T) {
+	for name, s := range map[string]string{
+		"second document":        goodSuite + "---\nschema: 1\n",
+		"target without a check": strings.Replace(goodSuite, "[{name: a, host_log: /x}]", "[{name: a}, {name: b}]", 1),
+	} {
+		if _, err := ParseSuite([]byte(s)); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
+}

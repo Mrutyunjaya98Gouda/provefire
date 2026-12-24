@@ -1,6 +1,7 @@
 package check
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -102,14 +103,8 @@ func (r *Runner) Run(ctx context.Context) (*Report, error) {
 		byID[d.ID] = d
 	}
 	// Everything is checked before anything runs.
-	for _, c := range r.Suite.Checks {
-		d := byID[c.Drill]
-		if d == nil {
-			return nil, fmt.Errorf("there is no drill %q", c.Drill)
-		}
-		if err := r.Scope.AllowDrill(d); err != nil {
-			return nil, err
-		}
+	if err := r.CheckDrills(); err != nil {
+		return nil, err
 	}
 	var all []*attempt
 	for _, t := range r.Suite.Targets {
@@ -127,6 +122,61 @@ func (r *Runner) Run(ctx context.Context) (*Report, error) {
 	}
 	rep.Finished = time.Now().UTC()
 	return rep, ctx.Err()
+}
+
+// CheckDrills reports the first drill of the suite that is missing or not
+// approved.
+func (r *Runner) CheckDrills() error {
+	for _, c := range r.Suite.Checks {
+		i := slices.IndexFunc(r.Drills, func(d *drill.Drill) bool { return d.ID == c.Drill })
+		if i < 0 {
+			return fmt.Errorf("there is no drill %q", c.Drill)
+		}
+		if err := r.Scope.AllowDrill(r.Drills[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Reach starts the agent of a target, checks the permission for that machine and
+// ends the agent again. No drill runs.
+func (r *Runner) Reach(ctx context.Context, t Target) error {
+	custom := slices.ContainsFunc(r.Drills, func(d *drill.Drill) bool { return !d.Builtin })
+	s, err := dial(ctx, r.command(t, custom))
+	if err != nil {
+		return err
+	}
+	defer s.close()
+	return r.admit(s)
+}
+
+// command starts the agent of a target.
+func (r *Runner) command(t Target, custom bool) []string {
+	if len(t.Agent) > 0 {
+		return t.Agent
+	}
+	command := slices.Clone(r.Self)
+	if t.HostLog != "" {
+		command = append(command, "--host-log", t.HostLog)
+	}
+	if custom {
+		command = append(command, "--allow-custom")
+	}
+	return command
+}
+
+// admit checks that a machine may be tested and is clean.
+func (r *Runner) admit(s *session) error {
+	if err := r.Scope.AllowHost(s.hello.Hostname, s.hello.MachineID, time.Now()); err != nil {
+		return err
+	}
+	for _, l := range s.hello.Leftover {
+		if !l.OK {
+			return fmt.Errorf("an earlier run left something behind, so nothing new was started: %s", strings.Join(l.Left, ", "))
+		}
+	}
+	return nil
 }
 
 func newToken() string {
@@ -160,17 +210,7 @@ func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Dr
 		}
 		return as, nil, h
 	}
-	command := t.Agent
-	if len(command) == 0 {
-		command = slices.Clone(r.Self)
-		if t.HostLog != "" {
-			command = append(command, "--host-log", t.HostLog)
-		}
-		if slices.ContainsFunc(as, func(a *attempt) bool { return !a.source.Builtin }) {
-			command = append(command, "--allow-custom")
-		}
-	}
-	s, err := dial(ctx, command)
+	s, err := dial(ctx, r.command(t, slices.ContainsFunc(as, func(a *attempt) bool { return !a.source.Builtin })))
 	if err != nil {
 		return fail(nil, err)
 	}
@@ -178,13 +218,8 @@ func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Dr
 	if s.ahead.Abs() > time.Second {
 		h.ClockAhead = s.ahead.Round(time.Second).String()
 	}
-	if err := r.Scope.AllowHost(s.hello.Hostname, s.hello.MachineID, time.Now()); err != nil {
+	if err := r.admit(s); err != nil {
 		return fail(s, err)
-	}
-	for _, l := range s.hello.Leftover {
-		if !l.OK {
-			return fail(s, fmt.Errorf("an earlier run left something behind, so nothing new was started: %s", strings.Join(l.Left, ", ")))
-		}
 	}
 	for i, a := range as {
 		r.Log("%s: %s/%s", t.Name, a.Drill, a.Variant)
@@ -192,7 +227,8 @@ func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Dr
 		if !a.source.Builtin {
 			step.Source = a.source.Source
 		}
-		reply, err := s.ask(ctx, agent.Request{Step: step})
+		v, _, _ := a.source.Find(a.Variant)
+		reply, err := s.ask(ctx, cmp.Or(time.Duration(v.Timeout), agent.DefaultTimeout), agent.Request{Step: step})
 		if err != nil || reply.Result == nil {
 			a.Note = fmt.Sprintf("the agent gave no result: %v", err)
 			if ctx.Err() != nil || errors.Is(err, context.Canceled) {
@@ -238,7 +274,7 @@ func (r *Runner) watch(ctx context.Context, all []*attempt, s *session) {
 			rules[a.Rule], ruleErr[a.Rule] = r.SIEM.Rule(ctx, a.Rule)
 		}
 	}
-	alertErr := r.poll(ctx, as, rules)
+	delivered, deliveryErr, alertErr := r.poll(ctx, as, rules)
 
 	r.Log("%s: explaining the results", as[0].Target)
 	var tokens []string
@@ -250,13 +286,8 @@ func (r *Runner) watch(ctx context.Context, all []*attempt, s *session) {
 	var logs map[string]agent.Found
 	if s.hello.HostLog != "" {
 		var reply agent.Reply
-		reply, logErr = s.ask(ctx, agent.Request{Search: tokens})
+		reply, logErr = s.ask(ctx, 0, agent.Request{Search: tokens})
 		logs = reply.Search
-	}
-	var delivered map[string][]map[string]any
-	deliveryErr := error(siem.ErrCannot)
-	if r.Suite.Delivery != nil {
-		delivered, deliveryErr = r.Suite.Delivery.Find(ctx, tokens)
 	}
 	for _, a := range as {
 		a.events, a.log = events[a.token], logs[a.token].Lines
@@ -265,9 +296,13 @@ func (r *Runner) watch(ctx context.Context, all []*attempt, s *session) {
 			Ran:       ranFinding(a.Attempt),
 			Recorded:  seen(len(a.log), logErr, "in the machine's own log"),
 			Shipped:   seen(len(a.events), eventErr, "in the SIEM"),
-			Delivered: seen(len(delivered[a.token]), deliveryErr, "at the end of the line"),
+			Delivered: seen(delivered[a.token], deliveryErr, "at the end of the line"),
 		}
 		r.explain(ctx, a, rules[a.Rule], ruleErr[a.Rule], alertErr, s.ahead)
+		if a.Status == StatusDetected && r.Suite.Delivery != nil && deliveryErr != nil {
+			a.Status, a.Diagnosis.Verdict = StatusInconclusive, Inconclusive
+			a.Note = "the alert came, but it is not known whether it was delivered: " + deliveryErr.Error()
+		}
 	}
 	r.judgeLookalikes(as)
 }
@@ -302,33 +337,44 @@ func seen(n int, err error, where string) Finding {
 }
 
 // poll reads alerts until all expected ones are there or the time is over.
-// Look-alikes always need the full time: an alert could still come.
-func (r *Runner) poll(ctx context.Context, as []*attempt, rules map[string]*siem.Rule) error {
+// Look-alikes always need the full time: an alert could still come. If the suite
+// names a place of delivery, the alerts must arrive there in the same time.
+func (r *Runner) poll(ctx context.Context, as []*attempt, rules map[string]*siem.Rule) (delivered map[string]int, deliveryErr, err error) {
 	end := time.Now().Add(time.Duration(r.Suite.Wait))
-	var err error
+	delivered, deliveryErr = map[string]int{}, siem.ErrCannot
+	var tokens []string
+	for _, a := range as {
+		tokens = append(tokens, a.token)
+	}
 	for {
-		var tokens []string
 		waiting := false
-		for _, a := range as {
-			tokens = append(tokens, a.token)
-		}
 		var got map[string][]siem.Alert
 		got, err = r.SIEM.Alerts(ctx, tokens)
 		if err == nil {
 			for _, a := range as {
-				a.alerts = got[a.token]
+				// A log can be rotated during the wait. What was seen stays seen.
+				if len(got[a.token]) >= len(a.alerts) {
+					a.alerts = got[a.token]
+				}
 			}
 		} else {
 			r.Log("alerts could not be read, trying again: %v", err)
 		}
+		if r.Suite.Delivery != nil {
+			var lines map[string][]map[string]any
+			lines, deliveryErr = r.Suite.Delivery.Find(ctx, tokens)
+			for t, l := range lines {
+				delivered[t] = max(delivered[t], len(l))
+			}
+		}
 		for _, a := range as {
-			if a.Lookalike || a.alert(rules[a.Rule]) == nil {
+			if a.Lookalike || a.alert(rules[a.Rule]) == nil || (r.Suite.Delivery != nil && delivered[a.token] == 0) {
 				waiting = true
 			}
 		}
 		left := time.Until(end)
 		if !waiting || left <= 0 || ctx.Err() != nil {
-			return errors.Join(err, ctx.Err())
+			return delivered, deliveryErr, errors.Join(err, ctx.Err())
 		}
 		select {
 		case <-ctx.Done():
@@ -407,7 +453,7 @@ func ready(rule *siem.Rule, err error) Finding {
 
 func onTime(a *attempt, rule *siem.Rule, ahead time.Duration) Finding {
 	f := Finding{State: Unknown}
-	if len(a.events) > 0 && rule != nil && rule.Lookback == 0 {
+	if len(a.events) > 0 && rule != nil && rule.Lookback == 0 && !rule.LookbackUnknown {
 		f = Finding{OK, "the rule reads events as they arrive"}
 	}
 	for _, e := range a.events {
@@ -450,7 +496,8 @@ func (r *Runner) match(ctx context.Context, a *attempt, rule *siem.Rule) {
 }
 
 // judgeLookalikes turns "no alert" into "quiet", but only if the event of the
-// look-alike could have been seen at all.
+// look-alike could have been seen at all, and only if the rule is known to work:
+// the SIEM says that it is ready, or it noticed an attack in this run.
 func (r *Runner) judgeLookalikes(as []*attempt) {
 	for _, a := range as {
 		if !a.Lookalike {
@@ -458,13 +505,14 @@ func (r *Runner) judgeLookalikes(as []*attempt) {
 		}
 		f := a.Chain[Alerted]
 		a.Diagnosis = nil
-		works := a.Chain[Shipped].State == OK || (a.Chain[Shipped].State == Unknown && slices.ContainsFunc(as, func(b *attempt) bool {
-			return b.Drill == a.Drill && b.Rule == a.Rule && b.Status == StatusDetected
-		}))
+		noticed := slices.ContainsFunc(as, func(b *attempt) bool { return b.Rule == a.Rule && b.Status == StatusDetected })
+		c := a.Chain
+		arrived := c[Shipped].State == OK || (c[Shipped].State == Unknown && c[Recorded].State != Broken && noticed)
+		ready := c[RuleReady].State == OK || (c[RuleReady].State == Unknown && noticed)
 		switch {
 		case f.State == OK:
 			a.Status = StatusFalseAlarm
-		case f.State == Broken && works && a.Chain[RuleReady].State != Broken:
+		case f.State == Broken && arrived && ready && c[OnTime].State != Broken:
 			a.Status = StatusQuiet
 			a.Chain[Alerted] = Finding{OK, "no alert, as it should be"}
 		default:
@@ -478,7 +526,10 @@ func (r *Runner) gap(res *Result) {
 		return
 	}
 	for _, g := range r.Suite.KnownGaps {
-		if g.Drill == res.Drill && (g.Variant == "" || g.Variant == res.Variant) && time.Now().Before(g.Until.AddDate(0, 0, 1)) {
+		// A gap for the whole drill accepts missed attacks. A false alarm is
+		// another fault, so its look-alike must be named.
+		all := g.Variant == "" && !res.Lookalike
+		if g.Drill == res.Drill && (all || g.Variant == res.Variant) && time.Now().Before(g.Until.AddDate(0, 0, 1)) {
 			res.KnownGap = g.Reason
 		}
 	}

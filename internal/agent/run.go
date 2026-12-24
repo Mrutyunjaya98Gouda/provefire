@@ -1,7 +1,6 @@
 package agent
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,7 +11,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -27,8 +25,11 @@ import (
 var TokenPattern = regexp.MustCompile(`^pf[0-9a-f]{16}$`)
 
 const (
-	defaultTimeout = 30 * time.Second
+	// DefaultTimeout is for variants that name none.
+	DefaultTimeout = 30 * time.Second
 	tokenEnv       = "PROVEFIRE_TOKEN"
+	// drillPath is the PATH of every drill, whoever started the agent.
+	drillPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )
 
 // Runner performs attempts below one private folder.
@@ -37,7 +38,8 @@ type Runner struct {
 	Base, Journal string
 }
 
-// NewRunner prepares the private folders of this user.
+// NewRunner prepares the private folders of this user. From then on this process
+// becomes the parent of every orphan among its descendants.
 func NewRunner(root string) (*Runner, error) {
 	uid := os.Getuid()
 	r := &Runner{
@@ -48,6 +50,9 @@ func NewRunner(root string) (*Runner, error) {
 		if err := privateDir(dir, uid); err != nil {
 			return nil, err
 		}
+	}
+	if err := adoptOrphans(); err != nil {
+		return nil, err
 	}
 	return r, nil
 }
@@ -132,7 +137,7 @@ func (r *Runner) Run(ctx context.Context, token string, d *drill.Drill, v drill.
 		return res
 	}
 	for _, p := range v.Requires {
-		if _, err := exec.LookPath(p); err != nil {
+		if _, err := findProgram(p, drillPath); err != nil {
 			res.Outcome, res.Reason = Skipped, "the program "+p+" is not installed"
 			return res
 		}
@@ -161,7 +166,8 @@ func (r *Runner) Run(ctx context.Context, token string, d *drill.Drill, v drill.
 		res.Reason = "nothing ran, because the cleanup journal could not be written: " + err.Error()
 		return res
 	}
-	defer func() { res.Cleanup = r.clean(n) }()
+	before := children()
+	defer func() { res.Cleanup = r.clean(n, before) }()
 
 	if err := prepare(v, work, token); err != nil {
 		res.Reason = "prepare: " + err.Error()
@@ -221,24 +227,36 @@ func (c *counter) Write(p []byte) (int, error) {
 func (r *Runner) start(ctx context.Context, res *Result, v drill.Variant, work, token string) {
 	limit := time.Duration(v.Timeout)
 	if limit == 0 {
-		limit = defaultTimeout
+		limit = DefaultTimeout
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var out counter
-	cmd := exec.CommandContext(ctx, res.Command[0], res.Command[1:]...)
-	cmd.Dir = work
-	cmd.Env = append([]string{
-		"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+	env := append([]string{
+		"PATH=" + drillPath,
 		"HOME=" + filepath.Join(work, "home"), "LANG=C.UTF-8", tokenEnv + "=" + token,
 	}, drill.Expand(v.Env, work, token)...)
+	search := drillPath
+	for _, e := range env {
+		if p, ok := strings.CutPrefix(e, "PATH="); ok {
+			search = p
+		}
+	}
+	program, err := findProgram(res.Command[0], search)
+	if err != nil {
+		res.Reason = err.Error()
+		return
+	}
+	cmd := exec.CommandContext(ctx, program, res.Command[1:]...)
+	cmd.Args[0] = res.Command[0]
+	cmd.Dir, cmd.Env = work, env
 	cmd.Stdout, cmd.Stderr = &out, &out
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second // a background child may keep the pipe open
 
 	res.Started = time.Now().UTC()
-	err := cmd.Start()
+	err = cmd.Start()
 	if err == nil {
 		res.PID = cmd.Process.Pid
 		err = cmd.Wait()
@@ -282,12 +300,35 @@ func (r *Runner) start(ctx context.Context, res *Result, v drill.Variant, work, 
 	}
 }
 
+// findProgram looks a program up in the PATH of the drill. The PATH of the agent
+// belongs to whoever started it and could name another program.
+func findProgram(name, path string) (string, error) {
+	if strings.Contains(name, "/") {
+		return name, nil
+	}
+	for _, dir := range filepath.SplitList(path) {
+		if !filepath.IsAbs(dir) {
+			continue
+		}
+		if p, err := exec.LookPath(filepath.Join(dir, name)); err == nil {
+			return p, nil
+		}
+	}
+	return "", fmt.Errorf("the program %s is not in %s", name, path)
+}
+
 // clean removes everything that belongs to one attempt and then looks again.
-func (r *Runner) clean(n note) Cleanup {
+// before holds the children that this process had before the attempt. It is nil
+// if the attempt belonged to another agent.
+func (r *Runner) clean(n note, before map[int]bool) Cleanup {
 	c := Cleanup{Token: n.Token}
+	work := filepath.Join(r.Base, n.Token)
+	stopped := false
+	var pids []int
 	for range 20 {
-		pids, sure := processesWith(n.Token)
-		if len(pids) == 0 && sure {
+		var sure bool
+		if pids, sure = processesOf(n.Token, work, before); len(pids) == 0 && sure {
+			stopped = true
 			break
 		}
 		for _, pid := range pids {
@@ -303,7 +344,6 @@ func (r *Runner) clean(n note) Cleanup {
 		}
 		_ = os.Remove(p)
 	}
-	work := filepath.Join(r.Base, n.Token)
 	_ = filepath.WalkDir(work, func(p string, e fs.DirEntry, err error) error {
 		if err == nil && e.IsDir() {
 			_ = os.Chmod(p, 0o700) // a drill can take away its own permissions
@@ -317,9 +357,11 @@ func (r *Runner) clean(n note) Cleanup {
 			c.Left = append(c.Left, "file "+p)
 		}
 	}
-	left, _ := processesWith(n.Token)
-	for _, pid := range left {
+	for _, pid := range pids {
 		c.Left = append(c.Left, "process "+strconv.Itoa(pid))
+	}
+	if !stopped && len(pids) == 0 {
+		c.Left = append(c.Left, "perhaps a process: one kept starting programs and could not be identified")
 	}
 	c.OK = len(c.Left) == 0
 	if c.OK {
@@ -363,79 +405,7 @@ func (r *Runner) Recover() ([]Cleanup, error) {
 		if n.AgentStart != "" && startTime(n.Agent) == n.AgentStart {
 			continue
 		}
-		out = append(out, r.clean(n))
+		out = append(out, r.clean(n, nil))
 	}
 	return out, nil
-}
-
-// startTime identifies a process beyond its number, which the kernel reuses.
-func startTime(pid int) string {
-	b, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
-	if err != nil {
-		return ""
-	}
-	// The name in brackets can contain spaces and brackets.
-	_, rest, ok := strings.Cut(string(b[strings.LastIndexByte(string(b), ')')+1:]), " ")
-	fields := strings.Fields(rest)
-	if !ok || len(fields) < 20 {
-		return ""
-	}
-	return fields[19]
-}
-
-// processesWith finds processes that inherited the token. It is not sure if one
-// was just starting another program, because such a process shows no environment
-// for a moment.
-func processesWith(token string) (pids []int, sure bool) {
-	want := tokenEnv + "=" + token
-	seen := map[string]bool{}
-	sure = true
-	// A process can end after leaving a child that is not in the list. So the
-	// list is read again until it has nothing new.
-	for range 20 {
-		entries, err := os.ReadDir("/proc")
-		if err != nil {
-			return pids, false
-		}
-		news := false
-		for _, e := range entries {
-			pid, err := strconv.Atoi(e.Name())
-			if err != nil || pid == os.Getpid() || seen[e.Name()] {
-				continue
-			}
-			seen[e.Name()], news = true, true
-			dir := "/proc/" + e.Name()
-			env, err := os.ReadFile(dir + "/environ")
-			if err != nil { // ended, a kernel thread, or of another user
-				continue
-			}
-			if len(env) == 0 && startsProgram(dir) {
-				sure = false
-			}
-			if slices.Contains(strings.Split(string(env), "\x00"), want) {
-				pids = append(pids, pid)
-			}
-		}
-		if !news {
-			return pids, sure
-		}
-	}
-	return pids, false
-}
-
-// startsProgram tells a process in the middle of execve from a kernel thread, a
-// dead process and one that really has an empty environment.
-func startsProgram(dir string) bool {
-	if _, err := os.Readlink(dir + "/exe"); err != nil {
-		return false
-	}
-	stat, err := os.ReadFile(dir + "/stat")
-	if err != nil {
-		return true
-	}
-	// The name in parentheses can hold anything. Fields 50 and 51 are the start
-	// and the end of the environment. The kernel sets the end last, and if they
-	// differ now, the program started after the environment was read.
-	f := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
-	return len(f) < 49 || f[48] == "0" || f[47] != f[48]
 }

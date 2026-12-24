@@ -43,7 +43,10 @@ type Rule struct {
 	// Lookback is how far back the rule reads each time it runs. Zero means
 	// that it reads events as they arrive.
 	Lookback time.Duration
-	raw      map[string]any
+	// LookbackUnknown is set if the rule says how far it looks back in a way that
+	// is not understood here.
+	LookbackUnknown bool
+	raw             map[string]any
 }
 
 // Is reports whether an alert came from this rule.

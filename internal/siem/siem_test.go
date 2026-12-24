@@ -144,6 +144,8 @@ func fake(t *testing.T, rule string, matchWithout bool) *Elastic {
 			t.Errorf("authorization %q", a)
 		}
 		switch {
+		case strings.HasSuffix(r.URL.Path, "/_has_privileges"):
+			fmt.Fprint(w, `{"has_all_requested":true}`)
 		case strings.HasSuffix(r.URL.Path, "/rules/preview"):
 			var b map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&b)

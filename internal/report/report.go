@@ -23,8 +23,8 @@ var Formats = map[string]func(io.Writer, *check.Report) error{
 	"text": Text, "json": JSON, "junit": JUnit, "markdown": Markdown, "html": HTML, "navigator": Navigator,
 }
 
-// clean removes control characters, which could rewrite a terminal.
-func clean(s string) string {
+// Clean removes control characters, which could rewrite a terminal.
+func Clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
 			return ' '
@@ -75,7 +75,7 @@ func Reason(r check.Result) string {
 	if r.Attempt != nil && !r.Attempt.Cleanup.OK {
 		parts = append(parts, "CLEANUP FAILED: "+strings.Join(r.Attempt.Cleanup.Left, ", "))
 	}
-	return clean(strings.Join(parts, "; "))
+	return Clean(strings.Join(parts, "; "))
 }
 
 func steps(s []check.Step) string {
@@ -107,17 +107,17 @@ func summary(rep *check.Report) string {
 func Text(w io.Writer, rep *check.Report) error {
 	var b strings.Builder
 	for _, h := range rep.Hosts {
-		fmt.Fprintf(&b, "%s (%s)", clean(h.Target), clean(cmp.Or(h.Hostname, "not reached")))
+		fmt.Fprintf(&b, "%s (%s)", Clean(h.Target), Clean(cmp.Or(h.Hostname, "not reached")))
 		if h.ClockAhead != "" {
 			fmt.Fprintf(&b, ", its clock is off by %s", h.ClockAhead)
 		}
 		if h.Error != "" {
-			fmt.Fprintf(&b, ": %s", clean(h.Error))
+			fmt.Fprintf(&b, ": %s", Clean(h.Error))
 		}
 		b.WriteByte('\n')
 	}
 	for _, r := range rep.Results {
-		fmt.Fprintf(&b, "  %-12s  %s %s/%s, rule %s\n", r.Status, clean(r.Target), clean(r.Drill), clean(r.Variant), clean(r.Rule))
+		fmt.Fprintf(&b, "  %-12s  %s %s/%s, rule %s\n", r.Status, Clean(r.Target), Clean(r.Drill), Clean(r.Variant), Clean(r.Rule))
 		if why := Reason(r); why != "" {
 			fmt.Fprintf(&b, "                %s\n", why)
 		}
@@ -163,7 +163,7 @@ func JUnit(w io.Writer, rep *check.Report) error {
 	s := suite{Name: "provefire", Tests: len(rep.Results), Stamp: rep.Started.Format("2006-01-02T15:04:05"),
 		Time: fmt.Sprintf("%.3f", rep.Finished.Sub(rep.Started).Seconds())}
 	for _, r := range rep.Results {
-		c := junitCase{Class: clean(r.Target + "." + r.Drill), Name: clean(r.Variant + " (" + r.Rule + ")"), Time: "0"}
+		c := junitCase{Class: Clean(r.Target + "." + r.Drill), Name: Clean(r.Variant + " (" + r.Rule + ")"), Time: "0"}
 		if r.Seconds != nil {
 			c.Time = fmt.Sprintf("%.3f", max(*r.Seconds, 0))
 		}
@@ -203,7 +203,7 @@ func Markdown(w io.Writer, rep *check.Report) error {
 	for _, r := range rep.Results {
 		cells := []string{string(r.Status), r.Target, r.Drill + "/" + r.Variant, r.Rule, Reason(r)}
 		for i := range cells {
-			cells[i] = mdEscape.Replace(clean(cells[i]))
+			cells[i] = mdEscape.Replace(Clean(cells[i]))
 		}
 		fmt.Fprintf(&b, "| %s |\n", strings.Join(cells, " | "))
 	}
@@ -215,7 +215,7 @@ func Markdown(w io.Writer, rep *check.Report) error {
 var page string
 
 var pageTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
-	"reason": Reason, "clean": clean,
+	"reason": Reason, "clean": Clean,
 	"state": func(r check.Result, s check.Step) check.Finding {
 		if f, ok := r.Chain[s]; ok {
 			return f
@@ -287,7 +287,7 @@ func Diff(w io.Writer, before, after *check.Report) (worse bool, err error) {
 		delete(was, k)
 		switch {
 		case !known:
-			fmt.Fprintf(&b, "new      %s: %s\n", clean(k), r.Status)
+			fmt.Fprintf(&b, "new      %s: %s\n", Clean(k), Clean(string(r.Status)))
 		case old.Status != r.Status:
 			word := "changed"
 			if good(old.Status) {
@@ -295,7 +295,7 @@ func Diff(w io.Writer, before, after *check.Report) (worse bool, err error) {
 			} else if good(r.Status) {
 				word = "better "
 			}
-			fmt.Fprintf(&b, "%s  %s: %s, was %s. %s\n", word, clean(k), r.Status, old.Status, Reason(r))
+			fmt.Fprintf(&b, "%s  %s: %s, was %s. %s\n", word, Clean(k), Clean(string(r.Status)), Clean(string(old.Status)), Reason(r))
 		}
 	}
 	for _, k := range slices.Sorted(func(yield func(string) bool) {
@@ -309,7 +309,7 @@ func Diff(w io.Writer, before, after *check.Report) (worse bool, err error) {
 		if good(was[k].Status) {
 			worse = true
 		}
-		fmt.Fprintf(&b, "gone     %s: was %s\n", clean(k), was[k].Status)
+		fmt.Fprintf(&b, "gone     %s: was %s\n", Clean(k), Clean(string(was[k].Status)))
 	}
 	if b.Len() == 0 {
 		b.WriteString("no change\n")
