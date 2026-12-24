@@ -1,6 +1,6 @@
 # Plan
 
-Written before the build. The [README](../README.md) says what exists: Splunk, Sentinel and OpenSearch do not, and the attacks come from Atomic Red Team.
+Written before the build. The [README](../README.md) says what exists: OpenSearch does not, and the attacks come from Atomic Red Team. Windows, a web interface, Splunk and Sentinel came later than planned here.
 
 ProveFire runs safe, simulated attacks on machines you are allowed to test and checks whether the right alert arrives. When an alert is missing, it says which part of the chain is broken.
 

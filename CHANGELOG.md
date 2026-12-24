@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Windows machines** can be tested, with Sysmon. The agent, the cleanup, the blind spots and the search in the event log work there
+- **Splunk Enterprise** as an alarm system, and **Microsoft Sentinel**, which was never tried with the real service
+- **Suggested changes** for a rule that missed a test: tried with Elastic and Splunk before they are shown, only proposed with Wazuh. ProveFire never changes a rule
+- **Daily check** (`provefire daily`, `provefire schedule`, and a page) that writes by email or Slack only when something changes
+- **History** and **Coverage**: since when each alarm works, and which ATT&CK techniques have a test
+- **46 more tests** of Atomic Red Team in 6 groups, 17 for Linux and 29 for Windows (`provefire tests`)
+- **Installers** for Linux, macOS and Windows with one command, and packages for Debian, Ubuntu, Fedora and their relatives
+- A drill that names no time limit gets two minutes instead of 30 seconds
+- The agent and the controller must be the same version, as before
 - A drill that names the address where clouds serve credentials must be `curl -q` with a detour to this computer and a few simple options. Before, other options, the environment or a `.curlrc` could undo the detour
 - Addresses such as `http://127.0.0.1@example.com/` and `http://127.example.com/` no longer count as this computer
 

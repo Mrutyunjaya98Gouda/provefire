@@ -51,6 +51,17 @@ known_gaps:                # accepted misses, until a day. A false alarm needs t
 
 The program must be installed on each tested machine, in the same version. `agent` can be any command that starts it, for example `docker exec -i NAME provefire agent`. SSH and Docker were tested, kubectl was not.
 
+### Windows machines
+
+```yaml
+targets:
+  - name: PC-7
+    system: windows        # linux if missing
+    agent: [ssh, -oBatchMode=yes, PC-7, provefire, agent, --allow-custom, --host-log, Microsoft-Windows-Sysmon/Operational]
+```
+
+A drill runs only on machines of its own system. `host_log` is the name of a part of the event log. The sensor must record the folder in which a program starts, because the token is in its name. Sysmon does (field `CurrentDirectory`). The event 4688 of Windows itself does not, so it cannot be traced. Windows Server 2025 has Sysmon as an optional feature. To reach the machine by SSH, install the OpenSSH server of Windows. The way over SSH to Windows was not tested, only the agent on the machine itself.
+
 ### Blind spots
 
 ```yaml
@@ -83,6 +94,36 @@ known_gaps:                        # an accepted blind spot
     archives: {file: /var/ossec/logs/archives/archives.json}  # optional, needs logall_json
 ```
 
+**Splunk**
+
+```yaml
+  splunk:
+    url: https://splunk.example:8089     # the management port, not the web page
+    events_index: main,linux
+    alerts_index: notable                # optional, only with Enterprise Security (never tried)
+    app: search                          # where searches run that belong to no rule
+    token_env: SPLUNK_TOKEN              # or user and password_env
+    tls: {pin_sha256: ...}               # or ca_file
+```
+
+A rule is the name of a saved search. It needs the action "Add to Triggered Alerts", or nobody can see from outside whether it went off. ProveFire runs the searches of your rules again, on the events of the test. It refuses every command that is not on its [list of commands that only read](../internal/siem/splunk.go), and every search inside another one.
+
+**Microsoft Sentinel** (built from documents, never tried with the real service)
+
+```yaml
+  sentinel:
+    tenant: 00000000-0000-0000-0000-000000000000
+    client: 00000000-0000-0000-0000-000000000000   # an application in Microsoft Entra ID
+    secret_env: SENTINEL_SECRET
+    subscription: 00000000-0000-0000-0000-000000000000
+    resource_group: security
+    workspace: my-workspace
+    workspace_id: 00000000-0000-0000-0000-000000000000
+    tables: [Event, Syslog, DeviceProcessEvents]
+```
+
+A rule is the id or the name of an analytics rule. Only scheduled and near-real-time rules in KQL can be traced. The addresses are those of Microsoft's public cloud.
+
 **Any program that writes JSON lines**
 
 ```yaml
@@ -108,6 +149,34 @@ Without the last row ProveFire still finds alerts and most faults, and shows the
 
 For Wazuh the account needs to read rules and the manager's configuration, and to use the rule test. The smallest role was not tested: the lab uses the account `wazuh` of the test image.
 
+For Splunk, the account needs to search the indexes above (`srchIndexesAllowed`), and to read saved searches, triggered alerts and the jobs behind them. The lab uses an administrator, so the smallest role was not tested. For Sentinel, Microsoft's documents name the roles "Microsoft Sentinel Reader" and "Log Analytics Reader". Nobody tried them here.
+
+## The daily check
+
+```yaml
+notify:                                # in the suite
+  email:
+    server: smtp.example.com:587       # always encrypted
+    from: provefire@example.com
+    to: [it@example.com]
+    user: provefire                    # optional, with password_env
+    password_env: MAIL_PASSWORD
+  slack: {webhook_env: SLACK_WEBHOOK}  # the address of a webhook is a secret too
+```
+
+```sh
+provefire daily --message suite.yaml       # sends a trial message
+provefire schedule --keep-secrets --at 07:00 suite.yaml
+provefire schedule suite.yaml              # shows the plan
+provefire schedule --off suite.yaml
+```
+
+- A check without a person needs the passwords. `--keep-secrets` copies them from the environment into `secrets.json` next to the suite, which only your account can read. It is not encrypted, because a key next to it would add nothing. `--off` leaves it there: delete it if you do not need it.
+- It runs under your account. On Linux without a session, for example on a server, allow it once with `loginctl enable-linger`. On Windows it runs only while you are signed in, also if the screen is locked.
+- A computer that was off runs the check when it is on again.
+- You get a message when a problem is new, when it is solved, once a week while it is open, and in the week before the permission ends. The word "unclear" is a problem too: nobody knows then whether the alarm works.
+- Slack was tested with a stand-in for its server, email with a real mail protocol but no real provider.
+
 ## Drill
 
 See [`lab/placeholder/marker.yaml`](../lab/placeholder/marker.yaml). `{work}` is the private folder of the attempt and `{token}` its token.
@@ -120,7 +189,9 @@ provefire import-atomic atomic-red-team/atomics my-drills 486e88ea-4f56-470f-9b5
 provefire lint my-drills
 ```
 
-This writes one drill file for each GUID and runs nothing. Read the command in the file. To approve it, add the sha256 that `lint` prints to `drills` in the scope. If the file changes later, the approval no longer counts. A test is refused if it is not for Linux, or needs root, preparation, files of the library or a cleanup of its own. Atomic Red Team has its own licence (MIT) and is not part of ProveFire.
+`provefire tests` lists 58 tests in 7 groups that ProveFire knows by name and SHA-256, and `provefire tests linux-first my-drills` downloads a group. For any other test, use your own copy as above.
+
+`import-atomic` writes one drill file for each GUID and runs nothing. Read the command in the file. To approve it, add the sha256 that `lint` prints to `drills` in the scope. If the file changes later, the approval no longer counts. A test is refused if it is for neither Linux nor Windows, or needs root or an administrator, preparation, files of the library or a cleanup of its own. Atomic Red Team has its own licence (MIT) and is not part of ProveFire.
 
 ## The interface
 
@@ -129,15 +200,16 @@ This writes one drill file for each GUID and runs nothing. Read the command in t
 - If no browser opens, or it says that it may not read the file, copy the address from the window into it. This can happen with a browser that is installed as a snap, such as Firefox on Ubuntu.
 - A machine is reached with `ssh`, with a key that needs no password. ProveFire must be installed there. Sign in once by hand, so that the machine's fingerprint is known.
 - To see whether a machine noted a test, its account must be able to read the activity log. On Debian and Ubuntu, `/var/log/audit/audit.log` belongs to the group `adm`. Without that, the step is shown as "not known".
-- "Get the basic tests" downloads 12 tests of Atomic Red Team at one fixed version from GitHub, and keeps only files with the known SHA-256. None is approved by that.
-- A password or key that you type stays in memory until ProveFire ends. On the command line it comes from the environment variable that the suite names.
+- On the page "Tests" you can get more tests in groups. They come from Atomic Red Team at one fixed version on GitHub, and only files with the known SHA-256 are kept. None is approved by that.
+- A password or key that you type stays in memory until ProveFire ends, unless you let the daily check keep it. On the command line it comes from the environment variable that the suite names.
 
 ## If something is wrong
 
 | You see | Look at |
 |---|---|
 | "nothing in the machine's own log" | Is the sensor running, and does it record this kind of event? |
-| "nothing in the SIEM", but the event is there | `token_fields`: the token must be in one of them |
+| "nothing in the SIEM", but the event is there | `token_fields`: the token must be in one of them. With Splunk: is the right index in `events_index`? |
+| "does not add its alerts to the list of triggered alerts" | The action "Add to Triggered Alerts" of the saved search in Splunk |
 | "this account may not read all of ..." | The index privileges above |
 | "the manager only keeps alerts from level ..." | `log_alert_level` in Wazuh's `ossec.conf`, or the level of the rule |
 | "a clock or a time zone is wrong" | The time on the machine, and the ingest pipeline |

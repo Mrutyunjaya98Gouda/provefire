@@ -18,6 +18,12 @@ Please report a weakness privately, not in a public issue: on the [Security tab]
 | A report that attacks its reader | Text is escaped in every form | `TestReportForms` |
 | A full disk | Nothing runs if the cleanup journal cannot be written | `TestFullDiskForTheJournal`, `TestFullDiskForTheDrill` |
 | A broken SIEM looks like a good result | Failures are "inconclusive" and set the exit code. That includes missing rights, a partial search, a half-written line and an unreadable place of delivery | `TestBrokenSIEMIsNotAPass`, `TestIncompleteAnswerIsAnError`, `TestUnreadableLineIsNotSilence`, `TestUnreadableDeliveryIsNotAPass`, `TestLookalikes` |
+| A search of Splunk changes something | Before ProveFire runs the search of a rule, Splunk's parser takes it apart. Only commands from a list that read and calculate are run. Searches inside others are refused | `TestSplunkAlerts`, `TestSplunkRules` |
+| A suggested change makes a rule worse | It is only shown. With Elastic and Splunk it was tried on the test and the look-alikes. A person makes the change | `TestElasticFix`, `TestSplunkFixIsTried`, `TestSplunkChanges`, `TestWazuhFixIsNotCalledTested` |
+| The daily check runs without permission | It uses the same scope and approvals as any run. If the permission has ended, nothing runs and the message says so | `TestOnce`, `TestNothingRunsWithoutPermission` |
+| A message tells too much | It holds fixed words and the names of the test and the machine. Email is always encrypted. The address of a Slack webhook is treated as a password | `TestOnlyNews`, `TestSlack`, `TestEmailNeedsEncryption` |
+| A program of a drill outlives the agent on Windows | Windows ends it with the job object. It is in the job before its first instruction | `TestRunOnWindows`, `TestKilledAgentOnWindows` |
+| A changed download | The installers and "Get more tests" compare it with a known SHA-256 | the CI job `test` and `desktop`, `TestPackKeepsOnlyKnownTests` |
 | A dead network holds the run for ever | The agent must answer within the time of the drill and one minute | `TestAgentThatHangs` |
 
 ## The interface in the browser
@@ -42,6 +48,10 @@ Please report a weakness privately, not in a public issue: on the [Security tab]
 What this does not stop: a program that runs under your own account, the administrator of the computer, and an extension of your browser that may read every page. The address in the window contains the secret, so do not share a picture of it. The proof before each request needs a browser with the Web Crypto API. In one without it, the page works without the proof, so close the tab when ProveFire has ended.
 
 ## What is not protected
+
+- **Passwords that the daily check keeps** lie unencrypted in `secrets.json`, readable for your account only. A program under your account can read them, and so can an administrator. Without the daily check there is no such file.
+- **On Windows, a drill can ask a service to start a program**, for example the Task Scheduler. That program is not in the job, and the agent does not find it. None of the known tests does this.
+- **The installer trusts the release on GitHub.** It would not notice a release that somebody replaced together with its checksums. `gh attestation verify` does.
 
 - **A drill is a program.** The checks on a drill find mistakes, such as an address on the internet. They are not a sandbox, and a hostile drill can get around them. Read a drill before you pin it.
 - **A sudo rule for the agent gives away root** if it includes `--allow-custom`. Without it, the agent only runs drills that are part of the program.

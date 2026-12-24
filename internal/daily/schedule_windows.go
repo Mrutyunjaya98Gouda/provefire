@@ -3,6 +3,7 @@ package daily
 import (
 	"encoding/xml"
 	"errors"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -19,12 +20,39 @@ func Set(program, suite, at string) error {
 	if err := checkPlan(at, program, suite); err != nil {
 		return err
 	}
-	line := `"` + program + `" daily "` + suite + `"`
-	if len(line) > 261 {
-		return errors.New("the paths of ProveFire and its settings are too long for a planned task")
+	f, err := os.CreateTemp("", "provefire-task-*.xml")
+	if err != nil {
+		return err
 	}
-	_, err := command("schtasks", "/Create", "/F", "/TN", taskName, "/TR", line, "/SC", "DAILY", "/ST", at)
+	defer os.Remove(f.Name())
+	_, err = f.Write(taskFile(program, suite, at))
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	_, err = command("schtasks", "/Create", "/F", "/TN", taskName, "/XML", f.Name())
 	return err
+}
+
+// taskFile describes the task. The usual settings of Windows would leave a check
+// out on a laptop without its charger, and one that was missed.
+func taskFile(program, suite, at string) []byte {
+	escape := func(s string) string {
+		var b strings.Builder
+		_ = xml.EscapeText(&b, []byte(s)) // a Builder takes everything
+		return b.String()
+	}
+	text := `<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <Triggers><CalendarTrigger><StartBoundary>2026-01-01T` + at + `:00</StartBoundary><Enabled>true</Enabled><ScheduleByDay><DaysInterval>1</DaysInterval></ScheduleByDay></CalendarTrigger></Triggers>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><Enabled>true</Enabled><ExecutionTimeLimit>PT8H</ExecutionTimeLimit></Settings>
+  <Actions Context="Author"><Exec><Command>` + escape(`"`+program+`"`) + `</Command><Arguments>` + escape(`daily "`+suite+`"`) + `</Arguments></Exec></Actions>
+</Task>`
+	out := []byte{0xff, 0xfe}
+	for _, u := range utf16.Encode([]rune(text)) {
+		out = append(out, byte(u), byte(u>>8))
+	}
+	return out
 }
 
 // Off takes the plan back.
@@ -63,6 +91,8 @@ func readTask(b []byte) (Plan, error) {
 	if i := strings.Index(text, "?>"); i >= 0 {
 		text = text[i+2:] // the header can name another encoding than the output has
 	}
+	// Names outside the English alphabet come in an old encoding of the console.
+	text = strings.ToValidUTF8(text, "?")
 	var t struct {
 		Start    string `xml:"Triggers>CalendarTrigger>StartBoundary"`
 		Enabled  string `xml:"Settings>Enabled"`

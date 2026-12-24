@@ -2,7 +2,7 @@
 
 Read on 23 December 2026 from public pages, and checked again on 24 December except for the pages of detection-validation-pipeline, Cymulate, the event-generator, Atomic Red Team and Caldera. None of these tools was installed or measured for this page. "Not stated" means that the page that was read does not say it, not that the tool cannot do it.
 
-**ProveFire is a beta.** It has no simulated attacks of its own. What its row says about alerts was [tested](../README.md#evidence) with Elastic and Wazuh, mostly with placeholder commands.
+**ProveFire is a beta.** It has no simulated attacks of its own. What its row says about alerts was [tested](../README.md#evidence) with Elastic, Wazuh and Splunk Enterprise, mostly with placeholder commands.
 
 | Tool | Runs attacks | Checks the alert | Says why an alert is missing | Limits |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@ Read on 23 December 2026 from public pages, and checked again on 24 December exc
 | [detection-validation-pipeline](https://github.com/matt869/detection-validation-pipeline) | Replays by default, live behind a gate | Yes: Splunk, Elastic, OpenSearch, Sentinel | Three states: detected, visible, blind | 11 commits, no release |
 | [Picus](https://www.picussecurity.com/platform/detection-rule-validation) (commercial) | Yes | Yes: Splunk, Sentinel, QRadar | Yes: broken log sources, rules that fail or are skipped, and whether the alert reaches the analyst | Paid product |
 | [Cymulate](https://cymulate.com/uploaded-files/2026/05/Detection-Engineering-2026.pdf) (commercial) | Yes | Yes | Suggests rules. Causes not described | Paid product |
-| ProveFire | Converts single Linux tests from Atomic Red Team, 12 run so far | Yes: Elastic, Wazuh, files of JSON lines | Nine steps, the first broken one is named | Beta. No Windows, no Splunk or Sentinel, no cloud. The web interface is for one person on one computer |
+| ProveFire | Converts single tests for Linux and Windows from Atomic Red Team, 58 run so far | Yes: Elastic, Wazuh, Splunk, files of JSON lines. Sentinel only from its documents, never tried | Nine steps, the first broken one is named. Suggests a small change of the rule, tried with Elastic and Splunk | Beta. No cloud accounts, no attack chains. The web interface is for one person on one computer |
 
 ## Checking the sensors themselves
 
@@ -33,9 +33,9 @@ Test signals and silence alarms are not new. ProveFire adds a small, free way to
 
 ## Where the others are stronger
 
-- Atomic Red Team, Caldera and the commercial products have far more attacks, and cover Windows.
+- Atomic Red Team, Caldera and the commercial products have far more attacks. ProveFire takes only tests that need no administrator and no preparation, which leaves out most of the serious ones.
 - Stratus Red Team covers cloud accounts. ProveFire does not plan to.
-- OpenAEV and the commercial products have a web interface for teams, scheduling and support.
+- OpenAEV and the commercial products have a web interface for teams, and support. The daily check of ProveFire is one command on one computer.
 - Checking the alert, a unique id for each attempt, and separating "no log" from "no rule match" are not new. Threatest and detection-validation-pipeline do them.
 
 ## What is worth building
