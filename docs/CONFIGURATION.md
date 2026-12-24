@@ -211,6 +211,7 @@ provefire lint my-drills
 |---|---|
 | "nothing in the machine's own log" | Is the sensor running, and does it record this kind of event? |
 | "nothing in the SIEM", but the event is there | `token_fields`: the token must be in one of them. With Splunk: is the right index in `events_index`? |
+| A new rule in Splunk raises no alert at first | Splunk can need some minutes until it runs a new search. Try again later |
 | "does not add its alerts to the list of triggered alerts" | The action "Add to Triggered Alerts" of the saved search in Splunk |
 | "this account may not read all of ..." | The index privileges above |
 | "the manager only keeps alerts from level ..." | `log_alert_level` in Wazuh's `ossec.conf`, or the level of the rule |

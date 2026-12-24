@@ -11,6 +11,7 @@
 - **Installers** for Linux, macOS and Windows with one command, and packages for Debian, Ubuntu, Fedora and their relatives
 - A drill that names no time limit gets two minutes instead of 30 seconds
 - The agent and the controller must be the same version, as before
+- A separate review of all this found and fixed 18 faults before the release. The most serious: with Splunk and Sentinel, an alert that another program had set off just before the test counted as the test's own, a search that Splunk ended early looked like "no alert", a daily check that hung or could not read its files told nobody, and `secrets.json` could be read by other accounts on Windows
 - A drill that names the address where clouds serve credentials must be `curl -q` with a detour to this computer and a few simple options. Before, other options, the environment or a `.curlrc` could undo the detour
 - Addresses such as `http://127.0.0.1@example.com/` and `http://127.example.com/` no longer count as this computer
 

@@ -243,7 +243,7 @@
   "expected": "alerted",
   "answer": "alerted",
   "suspects": [],
-  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF ok, PF fixed 13, PF groups, PF fixed 3, PF table, PF fixed 4, PF fixed 12, PF fixed 2, PF fixed 0, PF fixed 6, PF fixed 8, PF fixed 1, PF fixed 11, PF fixed 10, PF stats, PF fixed 7, PF raw",
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 4, PF fixed 7, PF groups, PF fixed 10, PF ok, PF fixed 6, PF late, PF fixed 0, PF fixed 13, PF table, PF fixed 12, PF fixed 8, PF fixed 1, PF fixed 11, PF own time, PF fixed 3, PF fixed 2",
   "verdict": "right"
  },
  {
@@ -252,7 +252,67 @@
   "expected": "alerted",
   "answer": "alerted",
   "suspects": [],
-  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 9, PF ok, PF fixed 13, PF groups, PF fixed 5, PF fixed 3, PF table, PF fixed 1, PF fixed 11, PF stats, PF fixed 7, PF raw",
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 7, PF groups, PF ok, PF late, PF fixed 13, PF fixed 9, PF table, PF fixed 1, PF fixed 11, PF own time, PF fixed 5, PF fixed 3",
+  "verdict": "right"
+ },
+ {
+  "situation": "alert has a condition of its own",
+  "variant": "plain",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [
+   "parsed",
+   "matched"
+  ],
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 4, PF fixed 7, PF groups, PF fixed 10, PF ok, PF fixed 6, PF late, PF fixed 0, PF fixed 13, PF table, PF fixed 12, PF fixed 8, PF fixed 1, PF fixed 11, PF own time, PF fixed 3, PF fixed 2",
+  "verdict": "right"
+ },
+ {
+  "situation": "alert has a condition of its own",
+  "variant": "reordered",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [
+   "parsed",
+   "matched"
+  ],
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 7, PF groups, PF ok, PF late, PF fixed 13, PF fixed 9, PF table, PF fixed 1, PF fixed 11, PF own time, PF fixed 5, PF fixed 3",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule names its own span of time",
+  "variant": "plain",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule names its own span of time",
+  "variant": "reordered",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "something else set the alert off, before the event arrived",
+  "variant": "plain",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [],
+  "detail": "no alert of this rule within 50s",
+  "verdict": "right"
+ },
+ {
+  "situation": "something else set the alert off, before the event arrived",
+  "variant": "reordered",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [],
+  "detail": "no alert of this rule within 50s",
   "verdict": "right"
  },
  {
