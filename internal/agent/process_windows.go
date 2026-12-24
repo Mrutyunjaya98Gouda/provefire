@@ -227,3 +227,7 @@ func (f *family) end(string, string) []string {
 	}
 	return []string{"a process that does not end"}
 }
+
+// SystemProgram is the path of a program in the folder of Windows. The PATH may
+// name others before it.
+func SystemProgram(name string) string { return filepath.Join(systemDir, name) }

@@ -25,7 +25,7 @@ Tested in the lab with Linux audit, Auditbeat with Elastic 9.2.3, and a real Waz
 
 ## Windows
 
-Tested on Windows Server 2025 of GitHub, with its own Sysmon, Winlogbeat and Elastic 9.2.3, as administrator. Not tested: Windows 10 and 11, a normal account without administrator rights, a domain, the way over SSH, other sensors than Sysmon, Splunk or Wazuh with Windows machines. On one of three machines, Sysmon's log had no network connection at all, and ProveFire said so. On the others it had them. Why is not known.
+Tested on Windows Server 2025 of GitHub, with its own Sysmon, Winlogbeat and Elastic 9.2.3, as administrator. Not tested: Windows 10 and 11, a normal account without administrator rights, a domain, the way over SSH, other sensors than Sysmon, Splunk or Wazuh with Windows machines. On one of the machines, Sysmon's log had no network connection at all, and ProveFire said so. On the others it had them. Why is not known.
 
 ## Splunk and Sentinel
 

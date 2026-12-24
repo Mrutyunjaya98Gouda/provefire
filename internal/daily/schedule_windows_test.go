@@ -14,6 +14,12 @@ func TestPlanOnWindows(t *testing.T) {
 	if os.Getenv("CI") == "" {
 		t.Skip("this changes the planned tasks of the account")
 	}
+	// A program that somebody put first in the PATH must not be asked.
+	wrong := t.TempDir()
+	if err := os.WriteFile(filepath.Join(wrong, "schtasks.exe"), []byte("not a program"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", wrong)
 	suite := filepath.Join(t.TempDir(), "a b & c", "suite.yaml")
 	t.Cleanup(func() { _ = Off() })
 	if err := Set(`C:\no such folder\provefire.exe`, suite, "03:05"); err != nil {
@@ -22,7 +28,7 @@ func TestPlanOnWindows(t *testing.T) {
 	if p, err := Look(); err != nil || !p.On || p.At != "03:05" || p.Suite != suite {
 		t.Errorf("%+v %v", p, err)
 	}
-	b, err := exec.Command("schtasks", "/Query", "/XML", "/TN", taskName).Output()
+	b, err := exec.Command(schtasks(), "/Query", "/XML", "/TN", taskName).Output()
 	for _, want := range []string{"<StartWhenAvailable>true<", "<DisallowStartIfOnBatteries>false<"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("no %s in %s %v", want, b, err)

@@ -38,9 +38,9 @@ jobs:
           python3 -m http.server 8123 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
           sleep 2
           export PROVEFIRE_FROM=http://127.0.0.1:8123
-          curl -fsSL "$PROVEFIRE_FROM/install.sh" | sh
+          sh < dist/install.sh
           test "$(/usr/bin/provefire version)" = 0.0.0-ci
-          docker run --rm --network host -e PROVEFIRE_FROM mirror.gcr.io/library/fedora:43 sh -c 'curl -fsSL "$PROVEFIRE_FROM/install.sh" | sh'
+          docker run --rm -i --network host -e PROVEFIRE_FROM mirror.gcr.io/library/fedora:43 sh < dist/install.sh
           echo >> dist/provefire-0.0.0-ci-linux-amd64.deb
           if sh dist/install.sh; then exit 1; fi
   arm64:
@@ -79,13 +79,13 @@ jobs:
           $web = Start-Process -PassThru python '-m http.server 8123 --bind 127.0.0.1 --directory dist'
           Start-Sleep 3
           $env:PROVEFIRE_FROM = 'http://127.0.0.1:8123'
-          foreach ($i in 1, 2) { irm "$env:PROVEFIRE_FROM/install.ps1" | iex }
+          foreach ($i in 1, 2) { Get-Content -Raw dist/install.ps1 | iex }
           if ((provefire version) -ne '0.0.0-ci') { throw 'not installed' }
           $path = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
           if (@($path -like '*ProveFire').Count -ne 1 -or -not ($path -like '*system32*')) { throw "wrong path: $path" }
           Add-Content "dist/$exe" x
           $refused = $false
-          try { irm "$env:PROVEFIRE_FROM/install.ps1" | iex } catch { $refused = "$_" -like '*checksum*' }
+          try { Get-Content -Raw dist/install.ps1 | iex } catch { $refused = "$_" -like '*checksum*' }
           if (-not $refused) { throw 'a changed file was installed' }
           if ((provefire version) -ne '0.0.0-ci') { throw 'the old one is gone' }
           Stop-Process $web.Id

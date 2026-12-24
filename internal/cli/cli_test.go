@@ -299,3 +299,44 @@ func TestDiff(t *testing.T) {
 		t.Errorf("%d %s", code, out)
 	}
 }
+
+func TestDailyTellsOnlyWhatIsNew(t *testing.T) {
+	l := newLab(t)
+	suite := filepath.Join(l.dir, "suite.yaml")
+	if code, out, errOut := l.run("daily", suite); code != check.ExitGaps || !strings.Contains(out, "did not go off") {
+		t.Fatalf("the first day: exit %d\n%s%s", code, out, errOut)
+	}
+	if code, out, _ := l.run("daily", suite); code != check.ExitGaps || strings.Contains(out, "did not go off") {
+		t.Errorf("the second day tells it again: exit %d\n%s", code, out)
+	}
+	l.scope = strings.Replace(l.scope, "risk: [workspace]", "risk: [read-only]", 1)
+	if code, out, errOut := l.run("daily", suite); code != check.ExitInconclusive && code != check.ExitUsage {
+		t.Errorf("without permission: exit %d\n%s%s", code, out, errOut)
+	}
+	if b, _ := filepath.Glob(filepath.Join(l.dir, "results", "*.json")); len(b) != 2 {
+		t.Errorf("kept results: %v", b)
+	}
+	if code, _, errOut := l.run("daily", "-message", suite); code != check.ExitUsage || !strings.Contains(errOut, "notify") {
+		t.Errorf("exit %d\n%s", code, errOut)
+	}
+}
+
+func TestScheduleNeedsKeptSecrets(t *testing.T) {
+	l := newLab(t)
+	l.suite = strings.Replace(l.suite, "files: {alerts: {file: "+l.alerts+"}}", "elastic: {elasticsearch: 'http://127.0.0.1:1', kibana: 'http://127.0.0.1:1', api_key_env: PF_TEST_KEY}", 1)
+	t.Setenv("PF_TEST_KEY", "not-for-the-screen")
+	code, out, errOut := l.run("schedule", "-at", "07:00", filepath.Join(l.dir, "suite.yaml"))
+	if code != check.ExitUsage || !strings.Contains(errOut, "--keep-secrets") || strings.Contains(out+errOut, "not-for-the-screen") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+func TestTestsAreListed(t *testing.T) {
+	l := newLab(t)
+	if code, out, _ := l.run("tests"); code != 0 || !strings.Contains(out, "linux-system") || !strings.Contains(out, "windows") {
+		t.Errorf("exit %d\n%s", code, out)
+	}
+	if code, _, _ := l.run("tests", "other", l.dir); code != check.ExitUsage {
+		t.Errorf("an unknown group: exit %d", code)
+	}
+}

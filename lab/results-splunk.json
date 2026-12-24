@@ -243,7 +243,7 @@
   "expected": "alerted",
   "answer": "alerted",
   "suspects": [],
-  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF groups, PF table, PF ok, PF stats, PF raw",
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF ok, PF fixed 13, PF groups, PF fixed 3, PF table, PF fixed 4, PF fixed 12, PF fixed 2, PF fixed 0, PF fixed 6, PF fixed 8, PF fixed 1, PF fixed 11, PF fixed 10, PF stats, PF fixed 7, PF raw",
   "verdict": "right"
  },
  {
@@ -252,7 +252,7 @@
   "expected": "alerted",
   "answer": "alerted",
   "suspects": [],
-  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF groups, PF table, PF ok, PF stats, PF raw",
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 9, PF ok, PF fixed 13, PF groups, PF fixed 5, PF fixed 3, PF table, PF fixed 1, PF fixed 11, PF stats, PF fixed 7, PF raw",
   "verdict": "right"
  },
  {

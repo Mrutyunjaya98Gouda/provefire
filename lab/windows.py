@@ -187,7 +187,7 @@ def expect(situation, want, got, detail):
     print(f"{'right' if want == got else 'WRONG'}  {situation}: {got}. {detail[:300]}", flush=True)
 
 
-def one(faults, suite, situation, want, rule, status=None):
+def one(suite, situation, want, rule, status=None):
     for r in suite.run("run", [("placeholder-windows", rule)])["results"]:
         cause = r.get("diagnosis", {}).get("cause") or r["status"]
         if r.get("lookalike"):
@@ -208,13 +208,13 @@ def main(folder, approved=None):
     lab_rule("pf-ok")
     lab_rule("pf-off", enabled=False)
     lab_rule("pf-query", query='process.name:"cmd.exe" and process.command_line:*something-else*')
-    one(faults, suite, "nothing broken", "detected", "pf-ok")
-    one(faults, suite, "rule switched off", "rule-ready", "pf-off")
-    one(faults, suite, "wrong value in the query", "matched", "pf-query")
+    one(suite, "nothing broken", "detected", "pf-ok")
+    one(suite, "rule switched off", "rule-ready", "pf-off")
+    one(suite, "wrong value in the query", "matched", "pf-query")
     look = suite.run("blind-spots", [("placeholder-windows", "pf-ok")])["machines"][0]
     expect("blind spots, nothing broken", "watching", look["state"], look["detail"] + " " + json.dumps([(k["kind"], k["state"], k.get("detail")) for k in look["kinds"]]))
     service("winlogbeat", "stop", "STOPPED")
-    one(faults, suite, "Winlogbeat stopped", "shipped", "pf-ok")
+    one(suite, "Winlogbeat stopped", "shipped", "pf-ok")
     look = suite.run("blind-spots", [("placeholder-windows", "pf-ok")])["machines"][0]
     expect("blind spots, Winlogbeat stopped", "stopped", look["state"], look["detail"])
     service("winlogbeat", "start", "RUNNING")
@@ -223,14 +223,14 @@ def main(folder, approved=None):
     text = SYSMON.replace('<ProcessCreate onmatch="exclude"/>', '<ProcessCreate onmatch="include"/>')
     blind.write_text(text.replace("ProveFire</TargetFilename>", "nothing-has-this-name</TargetFilename>"))
     configure(blind)
-    one(faults, suite, "Sysmon leaves out programs and files", "recorded", "pf-ok")
+    one(suite, "Sysmon leaves out programs and files", "recorded", "pf-ok")
     blind.write_text(text)
     configure(blind)
-    one(faults, suite, "Sysmon leaves out programs", "parsed", "pf-ok")
+    one(suite, "Sysmon leaves out programs", "parsed", "pf-ok")
     look = suite.run("blind-spots", [("placeholder-windows", "pf-ok")])["machines"][0]
     expect("blind spots, Sysmon leaves out programs", "partly", look["state"], look["detail"])
     configure(folder / "sysmon.xml")
-    one(faults, suite, "everything works again", "detected", "pf-ok")
+    one(suite, "everything works again", "detected", "pf-ok")
     if approved:
         packs(folder, faults, lab_rule, pathlib.Path(approved))
     (LAB / "results-windows.json").write_text(json.dumps(rows, indent=1) + "\n")

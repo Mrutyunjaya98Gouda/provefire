@@ -8,7 +8,12 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
 )
+
+// A program of the same name in another folder must not be started.
+func schtasks() string { return agent.SystemProgram("schtasks.exe") }
 
 const taskName = "ProveFire daily check"
 
@@ -29,7 +34,7 @@ func Set(program, suite, at string) error {
 	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
-	_, err = command("schtasks", "/Create", "/F", "/TN", taskName, "/XML", f.Name())
+	_, err = command(schtasks(), "/Create", "/F", "/TN", taskName, "/XML", f.Name())
 	return err
 }
 
@@ -60,7 +65,7 @@ func Off() error {
 	if p, err := Look(); err == nil && p.At == "" {
 		return nil
 	}
-	_, err := command("schtasks", "/Delete", "/F", "/TN", taskName)
+	_, err := command(schtasks(), "/Delete", "/F", "/TN", taskName)
 	return err
 }
 
@@ -68,7 +73,7 @@ var suiteArgument = regexp.MustCompile(`^daily "(.*)"$`)
 
 // Look says what is planned now.
 func Look() (Plan, error) {
-	b, err := exec.Command("schtasks", "/Query", "/XML", "/TN", taskName).Output()
+	b, err := exec.Command(schtasks(), "/Query", "/XML", "/TN", taskName).Output()
 	if err != nil {
 		var exit *exec.ExitError
 		if errors.As(err, &exit) {

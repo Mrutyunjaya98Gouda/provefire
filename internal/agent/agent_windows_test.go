@@ -97,7 +97,9 @@ func TestRunOnWindows(t *testing.T) {
 			if !res.Cleanup.OK {
 				t.Errorf("cleanup: %v", res.Cleanup.Left)
 			}
-			if d := time.Since(begin); d > 30*time.Second {
+			// The ping of the others lasts a minute, and nobody may wait for it. The
+			// first start of PowerShell on a fresh computer alone takes up to 32 seconds.
+			if d := time.Since(begin); name != "PowerShell" && d > 30*time.Second {
 				t.Errorf("it took %s", d)
 			}
 			empty(t, r)

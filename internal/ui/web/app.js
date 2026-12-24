@@ -768,8 +768,8 @@ function input(key, label, o = {}) {
   i.addEventListener("input", () => {
     draft[key] = i.value;
     // A confirmed fingerprint belongs to one server only.
-    if (ADDRESSES.includes(key)) draft.pin = draft.offer = "";
-    if (ADDRESSES.includes(key) || key === "user") draft.connected = false; // the key was for another address
+    if (ADDRESSES.has(key)) draft.pin = draft.offer = "";
+    if (ADDRESSES.has(key) || key === "user") draft.connected = false; // the key was for another address
   });
   if (o.value && !draft[key]) draft[key] = o.value;
   return h(".f", null, h("label", { for: "f-" + key }, label + (o.optional ? " (optional)" : "")), i, o.help && h("small", null, o.help));
@@ -784,7 +784,7 @@ function radios(key, label, options) {
 const LOGS = { linux: "/var/log/audit/audit.log", windows: "Microsoft-Windows-Sysmon/Operational" };
 const FIELDS = ["kind", "elasticsearch", "kibana", "index", "space", "login", "user", "api", "alerts_ssh", "splunk", "splunk_index", "alerts_index", "tenant", "client", "subscription", "resource_group", "workspace", "workspace_id", "tables", "ca_file", "pin", "owner", "approved_by", "until", "seen"];
 const settings = (more) => ({ ...Object.fromEntries(FIELDS.map((k) => [k, draft[k] || ""])), ...more });
-const ADDRESSES = ["elasticsearch", "kibana", "api", "splunk", "tenant", "client", "ca_file"];
+const ADDRESSES = new Set(["elasticsearch", "kibana", "api", "splunk", "tenant", "client", "ca_file"]);
 const iso = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const later = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return iso(d); };
 

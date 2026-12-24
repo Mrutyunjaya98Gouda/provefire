@@ -26,7 +26,7 @@ def elastic():
     env, t = {"ELASTIC_PASSWORD": PASSWORD}, (LAB / "elastic.yaml").read_text()
     pipeline()
 
-    def one(name, rename=False, **broken):
+    def one(name, **broken):
         rule("pf-fix", **broken)
         for r in attacks(run(t, ["pf-fix"], 12, env)["pf-fix"]):
             fixes = r.get("fixes") or [{}]
