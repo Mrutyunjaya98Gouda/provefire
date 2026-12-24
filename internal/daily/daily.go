@@ -126,7 +126,8 @@ const (
 	maxNamed    = 10
 )
 
-// found lists what is wrong in a report, and what is known to be fine.
+// found lists what is wrong in a report, and what is known to be fine. The
+// variants of a test are one entry, because the words for them are the same.
 func found(rep *check.Report, title func(id, name string) string, now time.Time) (bad map[string]Problem, fine map[string]bool) {
 	bad, fine = map[string]Problem{}, map[string]bool{}
 	away := map[string]bool{}
@@ -138,27 +139,45 @@ func found(rep *check.Report, title func(id, name string) string, now time.Time)
 			fine[key] = true
 		}
 	}
-	for _, r := range rep.Results {
+	key := func(r *check.Result, what string) string {
+		return strings.Join([]string{what, r.Target, r.Drill, r.Rule}, "\n")
+	}
+	broken := map[string]bool{} // alarms with a test that did not set them off
+	for i := range rep.Results {
+		r := &rep.Results[i]
 		if r.Attempt != nil && !r.Attempt.Cleanup.OK {
 			bad["left\n"+r.Target] = Problem{Kind: Left, Machine: r.Target, Since: now}
 		} else if !away[r.Target] {
 			fine["left\n"+r.Target] = true
 		}
-		key := strings.Join([]string{"test", r.Target, r.Drill, r.Variant, r.Rule}, "\n")
+		k := key(r, "test")
+		if r.Lookalike {
+			k = key(r, "look-alike")
+		}
 		p := Problem{Test: title(r.Drill, r.Name), Machine: r.Target, Since: now, Kind: Unclear}
 		switch r.Status {
 		case check.StatusDetected, check.StatusQuiet:
-			fine[key] = true
+			fine[k] = true
 			continue
 		case check.StatusMissed:
 			p.Kind = Silent
 		case check.StatusFalseAlarm:
 			p.Kind = Mistake
 		}
+		broken[k] = true
 		// Somebody has accepted a known gap, and a machine that could not be
 		// tested is already named.
-		if r.KnownGap == "" && !away[r.Target] {
-			bad[key] = p
+		if old, known := bad[k]; r.KnownGap == "" && !away[r.Target] && (!known || rank[p.Kind] < rank[old.Kind]) {
+			bad[k] = p
+		}
+	}
+	for i := range rep.Results {
+		// Whether a broken alarm would stay quiet for normal work cannot be known.
+		// That it is broken is said already, or somebody has accepted it.
+		k := key(&rep.Results[i], "look-alike")
+		if broken[key(&rep.Results[i], "test")] && bad[k].Kind == Unclear {
+			delete(bad, k)
+			delete(fine, k)
 		}
 	}
 	for k := range bad {

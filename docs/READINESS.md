@@ -25,7 +25,7 @@ Tested in the lab with Linux audit, Auditbeat with Elastic 9.2.3, and a real Waz
 
 ## Windows
 
-Tested on Windows Server 2025 of GitHub, with its own Sysmon, Winlogbeat and Elastic 9.2.3, as administrator. Not tested: Windows 10 and 11, a normal account without administrator rights, a domain, the way over SSH, other sensors than Sysmon, Splunk or Wazuh with Windows machines. On one of the machines, Sysmon's log had no network connection at all, and ProveFire said so. On the others it had them. Why is not known.
+Tested on Windows Server 2025 of GitHub, with its own Sysmon, Winlogbeat and Elastic 9.2.3, as administrator. Not tested: Windows 10 and 11, a normal account without administrator rights, a domain, the way over SSH, other sensors than Sysmon, Splunk or Wazuh with Windows machines. Two early lab runs did not see ProveFire's own network connection. The likely reason is that its program ended before Sysmon looked up the name, so it now stays for three seconds. That fits the measurements in the README, but the two old runs cannot be examined any more.
 
 ## Splunk and Sentinel
 

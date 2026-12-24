@@ -10,6 +10,10 @@ PROGRAM, PORT = HOME / "provefire", 2525
 mails = []
 
 
+class Server(socketserver.ThreadingTCPServer):
+    allow_reuse_address = True
+
+
 class Mail(socketserver.StreamRequestHandler):
     def handle(self):
         say = lambda s: self.wfile.write(s.encode() + b"\r\n")
@@ -34,11 +38,20 @@ def tool(*args, code=0):
     return p.stdout
 
 
+def results():
+    return len(list((HOME / "results").glob("*.json")))
+
+
 def start_by_systemd():
     """The same start as the timer makes, without waiting for the time."""
-    subprocess.run(["systemctl", "start", "provefire-daily.service"], check=True)
+    before = results()
+    # It ends with an error if a result has no answer, such as the look-alike of a
+    # rule that is off.
+    subprocess.run(["systemctl", "start", "provefire-daily.service"], check=False)
+    if results() != before + 1:
+        raise SystemExit("the check did not run")
     state = json.loads((HOME / "daily.json").read_text())
-    print("results:", len(list((HOME / "results").glob("*.json"))), "open problems:", len(state["problems"]), "mails:", len(mails), flush=True)
+    print("results:", results(), "open problems:", len(state["problems"]), "mails:", len(mails), flush=True)
     return state
 
 
@@ -58,7 +71,7 @@ def main():
     suite = HOME / "suite.yaml"
     suite.write_text((LAB / "elastic.yaml").read_text().split("wait:")[0] + "wait: 25s\nchecks: [{drill: placeholder-marker, rule: pf-daily}]\n"
                      f"notify: {{email: {{server: '127.0.0.1:{PORT}', from: provefire@example.com, to: [it@example.com]}}}}\n")
-    server = socketserver.ThreadingTCPServer(("127.0.0.1", PORT), Mail)
+    server = Server(("127.0.0.1", PORT), Mail)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     rule("pf-daily")
     HOME.chmod(0o777)
@@ -69,7 +82,7 @@ def main():
     expect("ActiveState=active" in timer and "03:00:00" in timer, "systemd starts it at 03:00: " + " ".join(timer.split()))
     expect(not start_by_systemd()["problems"] and not mails, "everything works, so nobody gets a mail")
     rule("pf-daily", enabled=False)
-    expect(len(start_by_systemd()["problems"]) == 2 and len(mails) == 1, "the rule was switched off, and one mail came")
+    expect(len(start_by_systemd()["problems"]) == 1 and len(mails) == 1, "the rule was switched off, and one mail came")
     text = base64.b64decode(mails[0].get_payload()).decode()
     print(mails[0]["Subject"], "\n" + text)
     expect("did not go off" in text and PASSWORD not in text and "touch" not in text and "switched off" not in text, "the mail says what broke, without technical details")

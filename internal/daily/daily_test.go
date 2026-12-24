@@ -217,3 +217,32 @@ func TestPlanRefusesOddInput(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+// One switched-off rule is one problem, however many variants the test has.
+func TestOneProblemForEachAlarm(t *testing.T) {
+	results := func(plain, other, normal check.Status) *check.Report {
+		a, b, c := res("x", plain), res("x", other), res("x", normal)
+		b.Variant, c.Variant, c.Lookalike = "other", "normal", true
+		return rep(a, b, c)
+	}
+	accepted := results(check.StatusMissed, check.StatusMissed, check.StatusInconclusive)
+	accepted.Results[0].KnownGap, accepted.Results[1].KnownGap = "accepted", "accepted"
+	s := &State{Problems: map[string]Problem{}}
+	for i, c := range []struct {
+		r    *check.Report
+		want string
+		open int
+	}{
+		{results(check.StatusMissed, check.StatusMissed, check.StatusInconclusive), "found 1 new problem", 1},
+		{results(check.StatusDetected, check.StatusMissed, check.StatusQuiet), "", 1},
+		{results(check.StatusInconclusive, check.StatusMissed, check.StatusFalseAlarm), "found 1 new problem", 2},
+		{results(check.StatusDetected, check.StatusDetected, check.StatusInconclusive), "", 1},
+		{results(check.StatusDetected, check.StatusDetected, check.StatusQuiet), "works again", 0},
+		{accepted, "", 0},
+	} {
+		m, _ := s.day(i, c.r)
+		if !strings.Contains(m.Subject, c.want) || (c.want == "") != (m.Subject == "") || len(s.Problems) != c.open {
+			t.Errorf("day %d: %q, %d open: %v", i, m.Subject, len(s.Problems), s.Problems)
+		}
+	}
+}
