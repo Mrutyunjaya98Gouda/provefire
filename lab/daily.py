@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Lets systemd start the daily check of a real alarm system, and looks at the
 mail that a person would get. Needs lab/up.sh and a machine with systemd, on
-which it installs ProveFire for a moment. Usage: sudo daily.py"""
+which it plans the check for a moment. Usage: sudo daily.py"""
 import base64, email, json, pathlib, shutil, socketserver, subprocess, sys, threading, time
 from faults import LAB, PASSWORD, TOOL, pipeline, rule
 
-HOME, PROGRAM, PORT = pathlib.Path("/etc/provefire-lab"), pathlib.Path("/usr/local/bin/provefire-lab"), 2525
+HOME = pathlib.Path("/etc/provefire-lab")
+PROGRAM, PORT = HOME / "provefire", 2525
 mails = []
 
 
@@ -49,9 +50,9 @@ def expect(ok, what):
 
 def main():
     pipeline()
+    HOME.mkdir(mode=0o700)
     shutil.copy(TOOL, PROGRAM)
     PROGRAM.chmod(0o755)
-    HOME.mkdir(mode=0o700)
     shutil.copytree(LAB / "placeholder", HOME / "placeholder")
     shutil.copy(LAB / "scope.yaml", HOME)
     suite = HOME / "suite.yaml"
@@ -60,6 +61,9 @@ def main():
     server = socketserver.ThreadingTCPServer(("127.0.0.1", PORT), Mail)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     rule("pf-daily")
+    HOME.chmod(0o777)
+    tool("schedule", "--at", "03:00", "--keep-secrets", str(suite), code=3)  # anybody could replace the program
+    HOME.chmod(0o700)
     tool("schedule", "--at", "03:00", "--keep-secrets", str(suite))
     timer = subprocess.run(["systemctl", "show", "provefire-daily.timer", "--property=ActiveState,NextElapseUSecRealtime"], capture_output=True, text=True).stdout
     expect("ActiveState=active" in timer and "03:00:00" in timer, "systemd starts it at 03:00: " + " ".join(timer.split()))
@@ -82,5 +86,4 @@ try:
 finally:
     subprocess.run([PROGRAM, "schedule", "--off", HOME / "suite.yaml"], capture_output=True)
     shutil.rmtree(HOME, ignore_errors=True)
-    PROGRAM.unlink(missing_ok=True)
 sys.exit(0)

@@ -106,7 +106,7 @@ var Packs = []Pack{
 		{"d87d3b94-05b4-40f2-a80f-99864ffa6803", "T1552.003", "99bcd6ba264736a562f505540f6972b8f3208f9818a8e4d3d6d5a729f10b4c53",
 			"Searching the command history for passwords", "People sometimes type passwords into commands. This looks into the test's own empty folder, not into a real history."},
 	}},
-	{ID: "windows-first", System: drill.Windows, Title: "First look at a Windows computer", About: "The usual first steps of an intruder. They only read information.", Tests: []Basic{
+	{ID: "windows-first", System: drill.Windows, Title: "First look at a Windows computer", About: "The usual first steps of an intruder. They only read information.", Tried: true, Tests: []Basic{
 		{"aab580c7-cc30-4a7c-b5a9-46a29066b022", "T1033", "ee90517965b45006fe891ce6c44352f16a09553e5aead81e07c176e0a56be2d1",
 			"Seeing one's own account and rights", "One of the first things that an intruder does on a new computer."},
 		{"85cfbf23-4a1e-4342-8792-007e004b975f", "T1082", "494dafdf020b4750516e57e6cada12d674bdbdafc580f93458e0c3226475fd3c",
@@ -136,7 +136,7 @@ var Packs = []Pack{
 		{"a138085e-bfe5-46ba-a242-74a6fb884af3", "T1087.001", "bb11f8a266fea9fdeabeb940824847dedce7346e5b79c20339ca590799da138e",
 			"Seeing who is signed in", "Intruders look who else is on the computer before they do anything noticeable."},
 	}},
-	{ID: "windows-powershell", System: drill.Windows, Title: "PowerShell on Windows", About: "The same kind of look, done with PowerShell, and one disguised command.", Tests: []Basic{
+	{ID: "windows-powershell", System: drill.Windows, Title: "PowerShell on Windows", About: "The same kind of look, done with PowerShell, and one disguised command.", Tried: true, Tests: []Basic{
 		{"3b3809b6-a54b-4f5b-8aff-cb51f2e97b34", "T1057", "5eb6408d470642660ced4e57ea8c1612d7bf572f01845a8bb618843d2c6765dd",
 			"Listing the running programs with PowerShell", "Intruders look for the programs that could notice them."},
 		{"f069f0f1-baad-4831-aa2b-eddac4baac4a", "T1049", "9e30a05da051924bfe9a511374714ab0a86175c40a5003385207518e5cc8b182",
@@ -156,7 +156,7 @@ var Packs = []Pack{
 		{"0e56bf29-ff49-4ea5-9af4-3b81283fd513", "T1552.001", "65fc707c61a449888ab19d0816561d26d6fe6bdbf387c7cc6ad33ca503555e26",
 			"Searching files for passwords", "People sometimes write passwords into files. This looks only into the test's own empty folder."},
 	}},
-	{ID: "windows-registry", System: drill.Windows, Title: "Reading Windows settings", About: "What malicious programs read in the registry before they start.", Tests: []Basic{
+	{ID: "windows-registry", System: drill.Windows, Title: "Reading Windows settings", About: "What malicious programs read in the registry before they start.", Tried: true, Tests: []Basic{
 		{"be3b5fe3-a575-4fb8-83f6-ad4a68dd5ce7", "T1082", "a614a282706c25a97eea15f6571666ea354afab9606ddccaf51d1916d468d839",
 			"Reading the name of the Windows version", "Shows an intruder which known weaknesses the computer may have."},
 		{"acfcd709-0013-4f1e-b9ee-bc1e7bafaaec", "T1082", "51dfa5b3b247a93d9cfaf3e5a460fa8ce8907adb0fa6c978711ee7969262ac70",

@@ -3,20 +3,18 @@ on:
   push: {branches: [claude/project-thread-unrceu]}
 permissions: {contents: read}
 jobs:
-  packs:
+  probe:
     runs-on: windows-2025
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: {go-version-file: go.mod, cache: false}
-      - run: go build -o provefire.exe ./cmd/provefire
-      # The 29 tests that were approved for GitHub's Windows machines. Each is
-      # compared with the fingerprint in ProveFire.
-      - run: |
-          foreach ($p in 'windows-first','windows-powershell','windows-registry') { .\provefire.exe tests $p approved/$p; if ($LASTEXITCODE) { exit 1 } }
-      - run: python lab/windows.py D:\pf-lab approved
-      - if: always()
-        shell: bash
-        run: for f in lab/results-windows*.json; do echo "== $f"; python -c "import json,sys;print('JSON'+json.dumps(json.load(open(sys.argv[1]))))" $f; done
+      - shell: bash
+        run: |
+          go build -o stays.exe ./cmd/provefire
+          sed -i 's/time.Sleep(3 \* time.Second)/time.Sleep(0)/' internal/activity/activity.go
+          git diff --stat
+          go build -o quick.exe ./cmd/provefire
+      - run: python lab/probe.py "$PWD\quick.exe" "$PWD\stays.exe" "$PWD\quick.exe"

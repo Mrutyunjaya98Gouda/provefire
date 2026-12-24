@@ -1,0 +1,1173 @@
+[
+ {
+  "id": "art-basic-permission-groups-discovery-windows-lo-1f454dd6",
+  "name": "Basic Permission Groups Discovery Windows (Local)",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 1096,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\net.exe",
+   "C:\\Windows\\System32\\net1.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "9 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "9 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-discover-system-language-by-registry-query-631d4cf1",
+  "name": "Discover System Language by Registry Query",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 140,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\reg.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-enumerate-logged-on-users-via-cmd-local-a138085e",
+  "name": "Enumerate logged on users via CMD (Local)",
+  "status": "detected",
+  "exit": 1,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 162,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\query.exe",
+   "C:\\Windows\\System32\\quser.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok",
+    "detail": "it ended with code 1, so a part of it may not have worked"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "7 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "7 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-examine-local-password-policy-windows-4588d243",
+  "name": "Examine local password policy - Windows",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 568,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\net.exe",
+   "C:\\Windows\\System32\\net1.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "7 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "7 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-get-service-execution-51f17016",
+  "name": "Get-Service Execution",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 17890,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "21 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "21 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-hostname-discovery-windows-85cfbf23",
+  "name": "Hostname Discovery (Windows)",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 15,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\HOSTNAME.EXE"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-list-windows-firewall-rules-038263cb",
+  "name": "List Windows Firewall Rules",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 229328,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\netsh.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-process-discovery-tasklist-c5806a4f",
+  "name": "Process Discovery - tasklist",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 11858,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\tasklist.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-security-software-discovery-f92a380f",
+  "name": "Security Software Discovery",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 249518,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\netsh.exe",
+   "C:\\Windows\\System32\\sc.exe",
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+   "C:\\Windows\\System32\\tasklist.exe",
+   "C:\\Windows\\System32\\findstr.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "59 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "50 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-system-information-discovery-66703791",
+  "name": "System Information Discovery",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 3694,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\systeminfo.exe",
+   "C:\\Windows\\System32\\reg.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "7 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "7 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-system-network-configuration-discovery-on-wi-970ab6a1",
+  "name": "System Network Configuration Discovery on Windows",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 3837,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\ipconfig.exe",
+   "C:\\Windows\\System32\\netsh.exe",
+   "C:\\Windows\\System32\\ARP.EXE",
+   "C:\\Windows\\System32\\nbtstat.exe",
+   "C:\\Windows\\System32\\net.exe",
+   "C:\\Windows\\System32\\net1.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "11 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "11 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-system-network-connections-discovery-0940a971",
+  "name": "System Network Connections Discovery",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 10201,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\NETSTAT.EXE",
+   "C:\\Windows\\System32\\net.exe",
+   "C:\\Windows\\System32\\net1.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "9 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "9 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-user-discovery-whoami-aab580c7",
+  "name": "User Discovery - whoami",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 5651,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\whoami.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-view-available-share-drives-ab39a04f",
+  "name": "View available share drives",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 501,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\net.exe",
+   "C:\\Windows\\System32\\net1.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "7 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "7 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-applications-installed-c49978f6",
+  "name": "Applications Installed",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 54583,
+  "programs": [
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "20 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "20 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-device-driver-discovery-235b30a2",
+  "name": "Device Driver Discovery",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 205921,
+  "programs": [
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+   "C:\\Windows\\System32\\driverquery.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "13 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "13 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-execute-base64-encoded-powershell-a50d5a97",
+  "name": "Execute base64-encoded PowerShell",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 1450,
+  "programs": [
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "25 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "25 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-extracting-passwords-with-findstr-0e56bf29",
+  "name": "Extracting passwords with findstr",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 92483,
+  "programs": [
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe",
+   "C:\\Windows\\System32\\findstr.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "21 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "21 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-file-and-directory-discovery-powershell-2158908e",
+  "name": "File and Directory Discovery (PowerShell)",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 8800,
+  "programs": [
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "20 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "20 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-network-share-discovery-powershell-1b0814d1",
+  "name": "Network Share Discovery PowerShell",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 264,
+  "programs": [
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "20 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "20 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-permission-groups-discovery-powershell-local-a580462d",
+  "name": "Permission Groups Discovery PowerShell (Local)",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 3920,
+  "programs": [
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "20 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "20 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-process-discovery-get-process-3b3809b6",
+  "name": "Process Discovery - Get-Process",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 18277,
+  "programs": [
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "20 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "20 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-system-network-connections-discovery-with-po-f069f0f1",
+  "name": "System Network Connections Discovery with PowerShell",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 13195,
+  "programs": [
+   "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "20 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "20 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-bios-information-discovery-through-registry-f2f91612",
+  "name": "BIOS Information Discovery through Registry",
+  "status": "detected",
+  "exit": 1,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 231,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\reg.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok",
+    "detail": "it ended with code 1, so a part of it may not have worked"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "7 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "7 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-check-computer-location-96be6002",
+  "name": "Check computer location",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 110,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\reg.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-discover-os-build-number-via-registry-acfcd709",
+  "name": "Discover OS Build Number via Registry",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 112,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\reg.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-discover-os-product-name-via-registry-be3b5fe3",
+  "name": "Discover OS Product Name via Registry",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 130,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\reg.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-discover-system-time-zone-via-registry-25c5d1f1",
+  "name": "Discover System Time Zone via Registry",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 115,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\reg.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ },
+ {
+  "id": "art-windows-machineguid-discovery-224b4daf",
+  "name": "Windows MachineGUID Discovery",
+  "status": "detected",
+  "exit": 0,
+  "outcome": "ran",
+  "reason": null,
+  "printed": 123,
+  "programs": [
+   "C:\\Windows\\System32\\cmd.exe",
+   "C:\\Windows\\System32\\reg.exe"
+  ],
+  "cleaned": true,
+  "chain": {
+   "alerted": {
+    "state": "ok"
+   },
+   "delivered": {
+    "state": "unknown",
+    "detail": "cannot be checked"
+   },
+   "on-time": {
+    "state": "ok"
+   },
+   "ran": {
+    "state": "ok"
+   },
+   "recorded": {
+    "state": "ok",
+    "detail": "6 in the machine's own log"
+   },
+   "rule-ready": {
+    "state": "ok"
+   },
+   "shipped": {
+    "state": "ok",
+    "detail": "6 in the SIEM"
+   }
+  }
+ }
+]

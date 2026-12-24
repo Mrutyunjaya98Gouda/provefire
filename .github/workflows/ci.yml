@@ -118,10 +118,10 @@ jobs:
           sed -i "s/hostname:.*/hostname: $(hostname)/" lab/scope.yaml
       - run: sudo lab/ssh.sh
       - run: sudo lab/up.sh
+      - run: sudo python3 lab/daily.py
       - run: sudo python3 lab/faults.py wazuh
       - run: sudo python3 lab/faults.py elastic
       - run: sudo python3 lab/fixes.py elastic
       - run: sudo python3 lab/fixes.py wazuh
-      - run: sudo python3 lab/daily.py
       - run: sudo python3 lab/blindspots.py elastic
       - run: sudo python3 lab/blindspots.py wazuh

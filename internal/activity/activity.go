@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -155,6 +156,11 @@ func Main(args []string, token string) error {
 		c, err := net.DialTimeout("tcp4", net.JoinHostPort(address(token).String(), args[1]), 5*time.Second)
 		if err != nil {
 			return err
+		}
+		if runtime.GOOS == "windows" {
+			// Sysmon looks the program up a little later. If it is gone, the event
+			// may not name it.
+			time.Sleep(3 * time.Second)
 		}
 		return c.Close()
 	}

@@ -1,0 +1,79 @@
+[
+ {
+  "situation": "nothing broken",
+  "expected": "detected",
+  "answer": "detected",
+  "detail": "{\"alerted\": {\"state\": \"ok\"}, \"delivered\": {\"state\": \"unknown\", \"detail\": \"cannot be checked\"}, \"on-time\": {\"state\": \"ok\"}, \"ran\": {\"state\": \"ok\"}, \"recorded\": {\"state\": \"ok\", \"detail\": \"6 in the machine's own log\"}, \"rule-ready\": {\"state\": \"ok\"}, \"shipped\": {\"state\": \"ok\", \"detail\": \"6 in the SIEM\"}}",
+  "right": true
+ },
+ {
+  "situation": "look-alike",
+  "expected": "quiet",
+  "answer": "quiet",
+  "detail": "",
+  "right": true
+ },
+ {
+  "situation": "rule switched off",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "detail": "{\"alerted\": {\"state\": \"broken\", \"detail\": \"no alert of this rule within 25s. Other rules raised one: Lab: pf-ok\"}, \"delivered\": {\"state\": \"unknown\", \"detail\": \"cannot be checked\"}, \"matched\": {\"state\": \"ok\", \"detail\": \"the rule matches when the SIEM is asked to test it\"}, \"on-time\": {\"state\": \"ok\"}, \"parsed\": {\"state\": \"ok\"}, \"ran\": {\"state\": \"ok\"}, \"recorded\": {\"state\": \"ok\", \"detail\": \"6 in the machine's own log\"}, \"rule-ready\": {\"state\": \"broken\", \"detail\": \"the rule is switched off\"}, \"shipped\": {\"state\": \"ok\", \"detail\": \"6 in the SIEM\"}}",
+  "right": true
+ },
+ {
+  "situation": "wrong value in the query",
+  "expected": "matched",
+  "answer": "matched",
+  "detail": "{\"alerted\": {\"state\": \"broken\", \"detail\": \"no alert of this rule within 25s. Other rules raised one: Lab: pf-ok\"}, \"delivered\": {\"state\": \"unknown\", \"detail\": \"cannot be checked\"}, \"matched\": {\"state\": \"broken\", \"detail\": \"the query does not match the event\"}, \"on-time\": {\"state\": \"ok\"}, \"parsed\": {\"state\": \"ok\"}, \"ran\": {\"state\": \"ok\"}, \"recorded\": {\"state\": \"ok\", \"detail\": \"6 in the machine's own log\"}, \"rule-ready\": {\"state\": \"ok\"}, \"shipped\": {\"state\": \"ok\", \"detail\": \"6 in the SIEM\"}}",
+  "right": true
+ },
+ {
+  "situation": "blind spots, nothing broken",
+  "expected": "watching",
+  "answer": "watching",
+  "detail": "everything that was tried arrived [[\"program\", \"seen\", \"it arrived\"], [\"file\", \"seen\", \"it arrived\"], [\"network\", \"seen\", \"it arrived\"]]",
+  "right": true
+ },
+ {
+  "situation": "Winlogbeat stopped",
+  "expected": "shipped",
+  "answer": "shipped",
+  "detail": "{\"alerted\": {\"state\": \"broken\", \"detail\": \"no alert of this rule within 25s\"}, \"delivered\": {\"state\": \"unknown\", \"detail\": \"cannot be checked\"}, \"matched\": {\"state\": \"unknown\", \"detail\": \"cannot be checked: there is no event to match\"}, \"on-time\": {\"state\": \"unknown\"}, \"ran\": {\"state\": \"ok\"}, \"recorded\": {\"state\": \"ok\", \"detail\": \"6 in the machine's own log\"}, \"rule-ready\": {\"state\": \"ok\"}, \"shipped\": {\"state\": \"broken\", \"detail\": \"nothing in the SIEM\"}}",
+  "right": true
+ },
+ {
+  "situation": "blind spots, Winlogbeat stopped",
+  "expected": "stopped",
+  "answer": "stopped",
+  "detail": "Winlogbeat: the service winlogbeat should run, but it is stopped. Contact: the newest event of this machine in Elastic is from 2026-12-24 19:45:42 UTC",
+  "right": true
+ },
+ {
+  "situation": "Sysmon leaves out programs and files",
+  "expected": "recorded",
+  "answer": "recorded",
+  "detail": "{\"alerted\": {\"state\": \"broken\", \"detail\": \"no alert of this rule within 25s\"}, \"delivered\": {\"state\": \"unknown\", \"detail\": \"cannot be checked\"}, \"matched\": {\"state\": \"unknown\", \"detail\": \"cannot be checked: there is no event to match\"}, \"on-time\": {\"state\": \"unknown\"}, \"ran\": {\"state\": \"ok\"}, \"recorded\": {\"state\": \"broken\", \"detail\": \"nothing in the machine's own log\"}, \"rule-ready\": {\"state\": \"ok\"}, \"shipped\": {\"state\": \"broken\", \"detail\": \"nothing in the SIEM\"}}",
+  "right": true
+ },
+ {
+  "situation": "Sysmon leaves out programs",
+  "expected": "parsed",
+  "answer": "parsed",
+  "detail": "{\"alerted\": {\"state\": \"broken\", \"detail\": \"no alert of this rule within 25s\"}, \"delivered\": {\"state\": \"unknown\", \"detail\": \"cannot be checked\"}, \"matched\": {\"state\": \"broken\", \"detail\": \"the query does not match the event\"}, \"on-time\": {\"state\": \"ok\"}, \"parsed\": {\"state\": \"broken\", \"detail\": \"the rule needs process.command_line, which the event does not have\"}, \"ran\": {\"state\": \"ok\"}, \"recorded\": {\"state\": \"ok\", \"detail\": \"5 in the machine's own log\"}, \"rule-ready\": {\"state\": \"ok\"}, \"shipped\": {\"state\": \"ok\", \"detail\": \"5 in the SIEM\"}}",
+  "right": true
+ },
+ {
+  "situation": "blind spots, Sysmon leaves out programs",
+  "expected": "partly",
+  "answer": "partly",
+  "detail": "not seen: start a program. Contact: the newest event of this machine in Elastic is from 2026-12-24 19:47:53 UTC",
+  "right": true
+ },
+ {
+  "situation": "everything works again",
+  "expected": "detected",
+  "answer": "detected",
+  "detail": "{\"alerted\": {\"state\": \"ok\"}, \"delivered\": {\"state\": \"unknown\", \"detail\": \"cannot be checked\"}, \"on-time\": {\"state\": \"ok\"}, \"ran\": {\"state\": \"ok\"}, \"recorded\": {\"state\": \"ok\", \"detail\": \"6 in the machine's own log\"}, \"rule-ready\": {\"state\": \"ok\"}, \"shipped\": {\"state\": \"ok\", \"detail\": \"6 in the SIEM\"}}",
+  "right": true
+ }
+]
