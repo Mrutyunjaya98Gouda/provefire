@@ -17,6 +17,7 @@ const all = [
   T("shells", "Listing the command shells", "Shows an intruder which command programs are there.", "sh -c\ncat /etc/shells", "", "", "waiting", "c9e2"),
   T("language", "Reading the language settings", "Some malicious programs check the language before they start.", "sh -c\nlocale", "locale-discovery", "System language discovery", "changed", "10bf"),
 ];
+const TECHNIQUES = { accounts: ["T1087"], passwords: ["T1201"], drivers: ["T1652"], connections: ["T1049"], name: ["T1082"], services: ["T1007"], shells: ["T1059"], language: ["T1614"] };
 const RULES = [["user-discovery", "Account discovery"], ["password-policy", "Password policy read"], ["driver-discovery", "Kernel module discovery"], ["network-discovery", "Network connection discovery"], ["system-discovery", "System information discovery"], ["service-discovery", "Service discovery"], ["shell-discovery", "Command shell discovery"], ["locale-discovery", "System language discovery"]];
 
 const FRONT = "front-desk", FILES = "file-server";
@@ -31,14 +32,14 @@ function result(target, id, status, o = {}) {
   });
   if (o.cause === "matched") chain["rule-ready"] = { state: "ok" };
   chain.delivered = { state: "unknown", detail: "no place of delivery is set" };
-  return { target, drill: id, name: t.title, techniques: [], variant: o.lookalike ? "everyday" : "original", lookalike: o.lookalike, rule: t.rule, status, seconds_to_alert: o.seconds, chain, programs: o.programs,
+  return { target, drill: id, name: t.title, techniques: TECHNIQUES[id], variant: o.lookalike ? "everyday" : "original", lookalike: o.lookalike, rule: t.rule, status, seconds_to_alert: o.seconds, chain, programs: o.programs, fixes: o.fixes,
     diagnosis: o.lookalike ? undefined : { verdict: status, cause: o.cause }, attempt: { command: t.command.split("\n"), exit: 0, cleanup: { ok: true } } };
 }
 const today = () => [
   result(FRONT, "accounts", "detected", { seconds: 38 }),
   result(FRONT, "passwords", "detected", { seconds: 41 }),
   result(FRONT, "drivers", "detected", { seconds: 36 }),
-  result(FRONT, "connections", "missed", { cause: "matched", detail: "the query does not match the event", programs: ["/usr/bin/dash", "/usr/bin/lsof"] }),
+  result(FRONT, "connections", "missed", { cause: "matched", detail: "the query does not match the event", programs: ["/usr/bin/dash", "/usr/bin/lsof"], fixes: [{ title: 'Let the rule also accept process.name: "lsof".', before: 'process.name: "ss" and event.type: "start"', after: '(process.name: "ss" or process.name: "lsof") and event.type: "start"', tested: true, extra: 2 }] }),
   result(FILES, "accounts", "detected", { seconds: 44 }),
   result(FILES, "name", "missed", { cause: "recorded", detail: "nothing in the machine's own log" }),
   result(FILES, "services", "inconclusive", { unsure: "shipped", detail: "elasticsearch searched only a part of logs-*" }),
@@ -48,8 +49,41 @@ const earlier = () => today().map((r) => (r.drill === "connections" ? result(FRO
 const report = (started, results) => ({ schema: 1, version: "demo", started: started.toISOString(), finished: new Date(+started + 34e4).toISOString(), approval: "Mara Lindt, practice manager for Larkfield Dental, until " + day(97), hosts: [{ target: FRONT, hostname: FRONT }, { target: FILES, hostname: FILES }], results });
 const summary = (rs) => { const c = (s) => rs.filter((r) => r.status === s).length; return `${c("detected")} went off, ${c("missed")} did not, ${c("inconclusive")} without a clear answer`; };
 
-const runs = [["run-4", report(new Date(Date.now() - 36e5), today())], ["run-3", report(start(1, 9, 2), earlier())], ["run-2", report(start(2, 9, 1), earlier())]];
-let running = null, count = 4;
+const calm = () => earlier().map((r) => (r.drill === "passwords" || r.drill === "name" ? result(r.target, r.drill, "detected", { seconds: 42 }) : r));
+const runs = [["run-9", report(new Date(Date.now() - 36e5), today())], ["run-8", report(start(1, 9, 2), earlier())], ["run-7", report(start(2, 9, 1), earlier())],
+  ["run-6", report(start(3, 9, 0), earlier())], ["run-5", report(start(4, 9, 3), calm())], ["run-4", report(start(5, 9, 1), calm())], ["run-3", report(start(6, 9, 1), calm().filter((r) => r.target === FRONT))]];
+
+// The same work as internal/history does, for the made-up runs.
+const WORST = { missed: 0, "false-alarm": 0, inconclusive: 1 };
+function past() {
+  const rows = new Map();
+  runs.forEach(([, rep], i) => rep.results.forEach((r) => {
+    const key = [r.target, r.drill, r.variant].join("\n");
+    if (!rows.has(key)) rows.set(key, { target: r.target, drill: r.drill, name: r.name, variant: r.variant, rule: r.rule, lookalike: r.lookalike, current: true, cells: runs.map(() => "") });
+    rows.get(key).cells[i] = r.status;
+  }));
+  for (const r of rows.values()) {
+    const now = r.cells.find(Boolean), other = r.cells.findIndex((s) => s && s !== now);
+    r.since = runs[r.cells.findLastIndex((s, i) => s && (other < 0 || i < other))][0];
+  }
+  const rank = (r) => WORST[r.cells.find(Boolean)] ?? 2;
+  return { runs: runs.map(([name, rep]) => ({ name, started: rep.started, readable: true })), rows: [...rows.values()].sort((a, b) => rank(a) - rank(b)) };
+}
+async function coverage() {
+  const m = await (await fetch("demo-attack.json", { credentials: "omit" })).json(), rows = past().rows.filter((r) => !r.lookalike), seen = new Map();
+  for (const c of m.tactics) for (const t of c.techniques) {
+    const tests = all.filter((x) => TECHNIQUES[x.id].includes(t.id));
+    if (!tests.length) continue;
+    const states = rows.filter((r) => tests.some((x) => x.id === r.drill)).map((r) => r.cells.find(Boolean));
+    t.state = !states.length ? "ready" : states.includes("missed") ? "missing" : states.includes("inconclusive") ? "unclear" : "working";
+    t.tests = tests.map((x) => x.id);
+    if (states.length) t.newest = runs[0][1].started;
+    seen.set(t.id, t.state);
+  }
+  for (const s of ["working", "missing", "unclear", "ready"]) m[s] = [...seen.values()].filter((x) => x === s).length;
+  return m;
+}
+let running = null, count = 9;
 
 const ACTS = [["program", "Start a program", 'Starts "true", which does nothing.'], ["file", "Create a file in a temporary folder", "Writes one empty file into its own folder, which is removed afterwards."],
   ["system-file", "Create a file in a system folder", "Writes one empty file, which is removed at once. It has no content, so cron has nothing to start."], ["network", "Open a network connection inside the computer", "Connects to itself through the loopback address. Nothing leaves the computer and nothing is sent."]];
@@ -67,15 +101,22 @@ const lookSummary = (r) => `${r.machines.filter((m) => m.state === "watching").l
 const watches = [["look-2", look(new Date(Date.now() - 30e5), partly(), halted())], ["look-1", look(start(3, 9, 4), partly(), fine())]];
 
 const state = () => ({
-  version: "demo", folder: "A folder on your computer", problem: "", ready: true, local: false, plan: "demo", wait_seconds: 300, pack_missing: 0,
+  version: "demo", folder: "A folder on your computer", problem: "", ready: true, local: false, plan: "demo", wait_seconds: 300,
+  packs: [["A closer look at a Linux computer", "What intruders look up once they are in: versions, settings, shared folders and start scripts.", 8, "linux"],
+    ["Disguise and hidden traces", "How intruders scramble commands and keep them out of the history. Everything happens in the test's own folder.", 6, "linux"],
+    ["First look at a Windows computer", "The usual first steps of an intruder. They only read information.", 14, "windows"], ["PowerShell on Windows", "The same kind of look, done with PowerShell, and one disguised command.", 9, "windows"], ["Reading Windows settings", "What malicious programs read in the registry before they start.", 6, "windows"],
+  ].map(([title, about, total, system], i) => ({ id: "pack-" + i, title, about, total, system, tried: true, fits: system === "linux", missing: total })),
   system: { kind: "elastic", needs_secret: true, has_secret: true, secret_name: "API key" },
-  machines: [{ name: FRONT }, { name: FILES }],
+  machines: [{ name: FRONT, system: "linux" }, { name: FILES, system: "linux" }],
   permission: { owner: "Larkfield Dental", approved_by: "Mara Lindt, practice manager", from: day(-30), until: day(97), days: 97, state: "active", hosts: [{ name: FRONT, id: "x" }, { name: FILES, id: "x" }] },
   tests: all.map((t) => ({ ...t })), setup: {},
   watches: watches.map(([name, r]) => ({ name, started: r.started, summary: lookSummary(r) })),
   activities: ACTS.map(([kind, title, safe]) => ({ id: "watch-" + kind, title, safe, why: "", permitted: kind !== "system-file" })),
   runs: runs.map(([name, r]) => ({ name, started: r.started, summary: summary(r.results) })),
 });
+
+const NOBODY = { server: "", from: "", to: "", user: "" };
+let plan = { plan: { on: true, at: "09:00" }, email: { server: "smtp.larkfield.example:587", from: "provefire@larkfield.example", to: "it@larkfield.example", user: "provefire" }, slack: false, keeps: ["API key", "password of the mail account"], missing: [], last: start(0, 9, 0) < new Date() ? start(0, 9, 0).toISOString() : start(1, 9, 0).toISOString(), late: false, open: 3 };
 
 function begin(ids) {
   // Six ticks for each computer: connect, two tests, two waits, explain.
@@ -107,10 +148,17 @@ window.provefireDemo = async (method, path, body) => {
   await new Promise((r) => setTimeout(r, path === "connect" || path === "machine" ? 700 : 60));
   const t = body && all.find((x) => x.id === body.test);
   if (path === "state") return state();
+  if (path === "daily" && method === "GET") return plan;
+  if (path === "history") return past();
+  if (path === "coverage") return coverage();
   if (path.startsWith("runs/")) return runs.find(([n]) => n === decodeURIComponent(path.slice(5)))[1];
   if (path.startsWith("blind-spots/")) return watches.find(([n]) => n === decodeURIComponent(path.slice(12)))[1];
   if (path === "run" && method === "GET") return step();
   switch (path) {
+    case "daily": plan = { ...plan, plan: { on: true, at: body.at }, slack: body.slack, email: body.email ? { ...body.email, password: "" } : NOBODY }; break;
+    case "daily/off": plan = { ...plan, plan: { on: false } }; break;
+    case "daily/try": throw new Error("This demo sends nothing. ProveFire would send a short trial message now.");
+    case "pack": throw new Error("This demo downloads nothing. In ProveFire, the tests now appear in the list above.");
     case "run": begin(body.tests); break;
     case "blind-spots": begin(["watch-program", "watch-file", "watch-program", "watch-file"]); running.watch = true; break;
     case "stop": running.stopping = true; break;

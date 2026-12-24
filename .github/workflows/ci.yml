@@ -23,7 +23,7 @@ jobs:
         run: sudo env "PATH=$PATH" go test ./...
       - name: Fuzz everything that reads files
         run: |
-          for t in drill/FuzzParse scope/FuzzParse check/FuzzParseSuite agent/FuzzSearchLog; do
+          for t in drill/FuzzParse scope/FuzzParse check/FuzzParseSuite agent/FuzzSearchLog siem/FuzzKQL; do
             go test "./internal/${t%/*}" -run '^$' -fuzz "^${t#*/}\$" -fuzztime 20s
           done
       - name: Known weaknesses in Go or in a dependency
@@ -33,6 +33,16 @@ jobs:
           ./build.sh 0.0.0-ci && cp dist/SHA256SUMS /tmp/first
           (cd dist && sha256sum -c SHA256SUMS)
           ./build.sh 0.0.0-ci && diff <(grep -v cdx /tmp/first) <(grep -v cdx dist/SHA256SUMS)
+      - name: The installer installs them, and refuses a changed file
+        run: |
+          python3 -m http.server 8123 --bind 127.0.0.1 --directory dist >/dev/null 2>&1 &
+          sleep 2
+          export PROVEFIRE_FROM=http://127.0.0.1:8123
+          sh < dist/install.sh
+          test "$(/usr/bin/provefire version)" = 0.0.0-ci
+          docker run --rm -i --network host -e PROVEFIRE_FROM mirror.gcr.io/library/fedora:43 sh < dist/install.sh
+          echo >> dist/provefire-0.0.0-ci-linux-amd64.deb
+          if sh dist/install.sh; then exit 1; fi
   arm64:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -41,7 +51,7 @@ jobs:
         with: {persist-credentials: false}
       - run: go test -race ./...
       - run: sudo env "PATH=$PATH" go test ./...
-  # The tested machines run Linux. The person in front of the browser may not.
+  # The person in front of the browser may use another system than Linux.
   desktop:
     strategy:
       fail-fast: false
@@ -56,6 +66,41 @@ jobs:
         with: {go-version-file: go.mod, cache: false}
       - run: go vet ./...
       - run: go test ./...
+      - name: The installer for Windows, and that it refuses a changed file
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory dist | Out-Null
+          $exe = 'provefire-0.0.0-ci-windows-amd64.exe'
+          go build -ldflags "-X main.version=0.0.0-ci" -o "dist/$exe" ./cmd/provefire
+          (Get-Content -Raw packaging/install.ps1).Replace('@VERSION@', '0.0.0-ci') | Set-Content dist/install.ps1
+          "$((Get-FileHash "dist/$exe").Hash.ToLower())  $exe" | Set-Content -Encoding ascii dist/SHA256SUMS
+          $web = Start-Process -PassThru python '-m http.server 8123 --bind 127.0.0.1 --directory dist'
+          Start-Sleep 3
+          $env:PROVEFIRE_FROM = 'http://127.0.0.1:8123'
+          foreach ($i in 1, 2) { Get-Content -Raw dist/install.ps1 | iex }
+          if ((provefire version) -ne '0.0.0-ci') { throw 'not installed' }
+          $path = [Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';'
+          if (@($path -like '*ProveFire').Count -ne 1 -or -not ($path -like '*system32*')) { throw "wrong path: $path" }
+          Add-Content "dist/$exe" x
+          $refused = $false
+          try { Get-Content -Raw dist/install.ps1 | iex } catch { $refused = "$_" -like '*checksum*' }
+          if (-not $refused) { throw 'a changed file was installed' }
+          if ((provefire version) -ne '0.0.0-ci') { throw 'the old one is gone' }
+          Stop-Process $web.Id
+  # A real Sysmon, Winlogbeat and Elastic on Windows. No attacks, only the
+  # placeholder.
+  windows-lab:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod, cache: false}
+      - run: go build -o provefire.exe ./cmd/provefire
+      - run: python lab/windows.py D:\pf-lab
   lab:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -73,7 +118,10 @@ jobs:
           sed -i "s/hostname:.*/hostname: $(hostname)/" lab/scope.yaml
       - run: sudo lab/ssh.sh
       - run: sudo lab/up.sh
+      - run: sudo python3 lab/daily.py
       - run: sudo python3 lab/faults.py wazuh
       - run: sudo python3 lab/faults.py elastic
+      - run: sudo python3 lab/fixes.py elastic
+      - run: sudo python3 lab/fixes.py wazuh
       - run: sudo python3 lab/blindspots.py elastic
       - run: sudo python3 lab/blindspots.py wazuh

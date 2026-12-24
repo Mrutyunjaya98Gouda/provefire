@@ -1,0 +1,11 @@
+schema: 1
+id: watch-network
+name: Open a network connection inside the computer
+platform: windows
+techniques: [T1562]
+tactic: defense-evasion
+risk: workspace
+why: Everyday activity, not an attack. It shows whether the sensor sees network connections.
+safe: Connects to itself through the loopback address, with a copy of ProveFire in its own folder. Nothing leaves the computer and nothing is sent.
+attack:
+  - {id: plain, change: none, run: [provefire.exe, activity, network]}

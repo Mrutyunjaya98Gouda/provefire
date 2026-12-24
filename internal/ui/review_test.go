@@ -60,13 +60,13 @@ func TestStartKeepsForeignFiles(t *testing.T) {
 func TestTypedKeyGoesOnlyWhereThePageSaid(t *testing.T) {
 	s, srv := ready(t)
 	plan := s.state().Plan
-	other, shown := elastic(t, "right")
+	other, shown := elastic(t, "right-7c1e")
 	suite := filepath.Join(s.dir, "suite.yaml")
 	b, _ := os.ReadFile(suite)
 	if err := os.WriteFile(suite, []byte(strings.ReplaceAll(string(b), srv.URL, other.URL)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, _ := s.post("secret", map[string]string{"secret": "right", "plan": plan}, nil)
+	code, _ := s.post("secret", map[string]string{"secret": "right-7c1e", "plan": plan}, nil)
 	if code != 409 || shown.Load() != 0 {
 		t.Errorf("answer %d, and another server saw the key %d times", code, shown.Load())
 	}

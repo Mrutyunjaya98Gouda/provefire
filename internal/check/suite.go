@@ -2,6 +2,7 @@ package check
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -9,11 +10,13 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/notify"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
 )
@@ -27,13 +30,18 @@ type Suite struct {
 	SIEM    struct {
 		Elastic *siem.ElasticConfig `yaml:"elastic"`
 		Wazuh   *siem.WazuhConfig   `yaml:"wazuh"`
-		Files   *FilesConfig        `yaml:"files"`
+		Splunk  *siem.SplunkConfig  `yaml:"splunk"`
+		// Sentinel was never tried with the real service.
+		Sentinel *siem.SentinelConfig `yaml:"sentinel"`
+		Files    *FilesConfig         `yaml:"files"`
 	} `yaml:"siem"`
 	// Delivery is where alerts end up for people, as JSON lines.
 	Delivery  *siem.Lines    `yaml:"delivery"`
 	Wait      drill.Duration `yaml:"wait"`
 	Checks    []Check        `yaml:"checks"`
 	KnownGaps []Gap          `yaml:"known_gaps"`
+	// Notify says who hears of a problem that the daily check finds.
+	Notify *notify.Config `yaml:"notify"`
 }
 
 // FilesConfig reads alerts of any program that writes JSON lines.
@@ -47,6 +55,8 @@ type FilesConfig struct {
 // Target is one machine.
 type Target struct {
 	Name string `yaml:"name"`
+	// System is linux, which is also meant if it is missing, or windows.
+	System string `yaml:"system"`
 	// Agent is the command that starts the agent, for example through ssh.
 	// Without it the agent runs on this machine.
 	Agent []string `yaml:"agent"`
@@ -56,6 +66,18 @@ type Target struct {
 	// Sensors should run on this machine, by the id of a known one or by the
 	// name of the program.
 	Sensors []string `yaml:"sensors"`
+}
+
+// OS is the system that this machine should have.
+func (t Target) OS() string { return cmp.Or(t.System, drill.Linux) }
+
+// Applies tells whether a check runs on a target. A check without targets runs
+// on all that have the system of its drill.
+func (c Check) Applies(t Target, d *drill.Drill) bool {
+	if len(c.Targets) > 0 {
+		return slices.Contains(c.Targets, t.Name)
+	}
+	return t.OS() == d.System()
 }
 
 // Check expects one rule to notice one drill.
@@ -106,6 +128,9 @@ func ReadSuite(path string, draft bool) (*Suite, []byte, error) {
 	return s, b, nil
 }
 
+// channel is a name in the event log of Windows, which is not a path.
+var channel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _-]*(/[A-Za-z0-9 _-]+)?$`)
+
 // Resolve lets relative paths start at a folder.
 func Resolve(s *Suite, dir string) {
 	near := func(p *string) {
@@ -118,7 +143,9 @@ func Resolve(s *Suite, dir string) {
 		near(&s.Drills[i])
 	}
 	for i := range s.Targets {
-		near(&s.Targets[i].HostLog)
+		if s.Targets[i].OS() != drill.Windows || !channel.MatchString(s.Targets[i].HostLog) {
+			near(&s.Targets[i].HostLog)
+		}
 	}
 	if s.Delivery != nil {
 		near(&s.Delivery.File)
@@ -126,10 +153,16 @@ func Resolve(s *Suite, dir string) {
 	if c := s.SIEM.Elastic; c != nil {
 		near(&c.TLS.CAFile)
 	}
+	if c := s.SIEM.Splunk; c != nil {
+		near(&c.TLS.CAFile)
+	}
 	if c := s.SIEM.Wazuh; c != nil {
 		near(&c.TLS.CAFile)
 		near(&c.Alerts.File)
 		near(&c.Archives.File)
+	}
+	if s.Notify != nil && s.Notify.Email != nil {
+		near(&s.Notify.Email.CAFile)
 	}
 	if c := s.SIEM.Files; c != nil {
 		near(&c.Alerts.File)
@@ -168,13 +201,13 @@ func parseSuite(b []byte, draft bool) (*Suite, error) {
 		bad("wait is longer than %s", maxWait)
 	}
 	n := 0
-	for _, set := range []bool{s.SIEM.Elastic != nil, s.SIEM.Wazuh != nil, s.SIEM.Files != nil} {
+	for _, set := range []bool{s.SIEM.Elastic != nil, s.SIEM.Wazuh != nil, s.SIEM.Splunk != nil, s.SIEM.Sentinel != nil, s.SIEM.Files != nil} {
 		if set {
 			n++
 		}
 	}
 	if n != 1 {
-		bad("siem needs exactly one of elastic, wazuh and files")
+		bad("siem needs exactly one of elastic, wazuh, splunk, sentinel and files")
 	}
 	var names []string
 	for _, t := range s.Targets {
@@ -183,6 +216,9 @@ func parseSuite(b []byte, draft bool) (*Suite, error) {
 		}
 		if len(t.Agent) > 0 && t.HostLog != "" {
 			bad("target %q: give --host-log to the agent command instead of host_log", t.Name)
+		}
+		if t.OS() != drill.Linux && t.OS() != drill.Windows {
+			bad("target %q: the system must be linux or windows", t.Name)
 		}
 		for _, x := range t.Sensors {
 			if !targetName.MatchString(x) {
@@ -217,10 +253,64 @@ func parseSuite(b []byte, draft bool) (*Suite, error) {
 			bad("a known gap needs drill, reason and until")
 		}
 	}
+	if s.Notify != nil {
+		if err := s.Notify.Check(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 	if len(errs) > 0 {
 		return nil, errors.Join(errs...)
 	}
 	return &s, nil
+}
+
+// Secret is one password or key that a suite needs. Address is where it goes: a
+// secret that was given for one address must not reach another.
+type Secret struct{ Name, Address, Kind string }
+
+// Secret says what the alarm system needs. The name is empty if it needs none.
+func (s *Suite) Secret() Secret {
+	switch {
+	case s.SIEM.Elastic != nil:
+		c := s.SIEM.Elastic
+		name, kind := c.APIKeyEnv, "API key"
+		if name == "" {
+			name, kind = c.PasswordEnv, "password"
+		}
+		return Secret{name, strings.Join([]string{"elastic", c.Elasticsearch, c.Kibana, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), kind}
+	case s.SIEM.Wazuh != nil:
+		c := s.SIEM.Wazuh
+		return Secret{c.PasswordEnv, strings.Join([]string{"wazuh", c.API, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), "password"}
+	case s.SIEM.Splunk != nil:
+		c := s.SIEM.Splunk
+		name, kind := c.TokenEnv, "token"
+		if name == "" {
+			name, kind = c.PasswordEnv, "password"
+		}
+		return Secret{name, strings.Join([]string{"splunk", c.URL, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), kind}
+	case s.SIEM.Sentinel != nil:
+		// It always goes to Microsoft's own address.
+		c := s.SIEM.Sentinel
+		return Secret{c.SecretEnv, strings.Join([]string{"sentinel", c.Tenant, c.Client}, "\n"), "client secret"}
+	}
+	return Secret{}
+}
+
+// Secrets lists everything that a run without a person needs.
+func (s *Suite) Secrets() []Secret {
+	var out []Secret
+	if x := s.Secret(); x.Name != "" {
+		out = append(out, x)
+	}
+	if s.Notify != nil {
+		if e := s.Notify.Email; e != nil && e.PasswordEnv != "" {
+			out = append(out, Secret{e.PasswordEnv, strings.Join([]string{"email", e.Server, e.User, e.CAFile}, "\n"), "password of the mail account"})
+		}
+		if c := s.Notify.Slack; c != nil {
+			out = append(out, Secret{c.WebhookEnv, "slack", "address of the Slack webhook"})
+		}
+	}
+	return out
 }
 
 // Connect opens the SIEM of the suite.
@@ -230,6 +320,10 @@ func (s *Suite) Connect(getenv func(string) string) (siem.SIEM, error) {
 		return siem.NewElastic(*s.SIEM.Elastic, getenv)
 	case s.SIEM.Wazuh != nil:
 		return siem.NewWazuh(*s.SIEM.Wazuh, getenv)
+	case s.SIEM.Splunk != nil:
+		return siem.NewSplunk(*s.SIEM.Splunk, getenv)
+	case s.SIEM.Sentinel != nil:
+		return siem.NewSentinel(*s.SIEM.Sentinel, getenv)
 	}
 	f := s.SIEM.Files
 	if f.RuleField == "" {

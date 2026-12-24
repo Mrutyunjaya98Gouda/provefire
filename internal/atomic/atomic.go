@@ -120,11 +120,16 @@ func read(p string) ([]byte, error) {
 func (t Test) Drill() ([]byte, error) {
 	var errs []error
 	refuse := func(s string) { errs = append(errs, errors.New(s)) }
-	if !slices.Contains(t.Platforms, "linux") {
-		refuse("it is not for Linux")
-	}
-	if t.Executor.Name != "sh" && t.Executor.Name != "bash" {
-		refuse(fmt.Sprintf("it runs with %q, not with sh or bash", t.Executor.Name))
+	system := ""
+	switch name := t.Executor.Name; {
+	case (name == "sh" || name == "bash") && slices.Contains(t.Platforms, drill.Linux):
+		system = drill.Linux
+	case (name == "command_prompt" || name == "powershell") && slices.Contains(t.Platforms, drill.Windows):
+		system = drill.Windows
+	case !slices.Contains(t.Platforms, drill.Linux) && !slices.Contains(t.Platforms, drill.Windows):
+		refuse("it is for neither Linux nor Windows")
+	default:
+		refuse(fmt.Sprintf("it runs with %q, which is not supported here", name))
 	}
 	if t.Executor.Elevated {
 		refuse("it needs root")
@@ -156,11 +161,15 @@ func (t Test) Drill() ([]byte, error) {
 	d := map[string]any{
 		"schema": 1, "id": "art-" + id + "-" + t.GUID[:8], "name": t.Name, "techniques": []string{t.Technique},
 		"tactic": "see ATT&CK", "risk": "workspace",
-		"why":  "Atomic Red Team, test " + t.GUID + ". " + strings.Join(strings.Fields(t.Description), " "),
-		"safe": "Not checked by ProveFire. Read the command before you approve this file.",
-		"attack": []any{map[string]any{
-			"id": "original", "change": "none", "exit": "any", "run": []string{t.Executor.Name, "-c", command},
-		}},
+		"why":    "Atomic Red Team, test " + t.GUID + ". " + strings.Join(strings.Fields(t.Description), " "),
+		"safe":   "Not checked by ProveFire. Read the command before you approve this file.",
+		"attack": []any{map[string]any{"id": "original", "change": "none", "exit": "any", "run": t.run(command)}},
+	}
+	if system == drill.Windows {
+		d["platform"] = system
+	}
+	if t.Executor.Name == "command_prompt" && strings.HasPrefix(strings.TrimSpace(command), `"`) {
+		return nil, errors.New("cmd.exe would take away its first quote")
 	}
 	b, err := yaml.Marshal(d)
 	if err != nil {
@@ -170,4 +179,22 @@ func (t Test) Drill() ([]byte, error) {
 		return nil, err
 	}
 	return b, nil
+}
+
+// run is how the library itself starts a command.
+func (t Test) run(command string) []string {
+	switch t.Executor.Name {
+	case "command_prompt":
+		// One line for cmd.exe, as the library does it.
+		var lines []string
+		for l := range strings.Lines(command) {
+			if l = strings.TrimSpace(l); l != "" {
+				lines = append(lines, l)
+			}
+		}
+		return []string{"cmd.exe", "/c", strings.Join(lines, " & ")}
+	case "powershell":
+		return []string{"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command}
+	}
+	return []string{t.Executor.Name, "-c", command}
 }

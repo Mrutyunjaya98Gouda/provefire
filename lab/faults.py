@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Breaks a real alert pipeline on purpose, one fault at a time, and counts how
 often ProveFire names the right step. Needs lab/up.sh. Uses only the standard
-library. Usage: faults.py elastic|wazuh"""
-import base64, json, os, pathlib, ssl, hashlib, subprocess, sys, tempfile, time, urllib.error, urllib.request
+library. Usage: faults.py elastic|wazuh|splunk
+Splunk needs lab/splunk.sh instead."""
+import base64, http.client, json, os, pathlib, socket, ssl, hashlib, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 
 LAB = pathlib.Path(__file__).resolve().parent
 TOOL = LAB.parent / "provefire"
-PASSWORD = dict(l.split("=", 1) for l in (LAB / ".env").read_text().split())["ELASTIC_PASSWORD"]
+def secret(file, name):
+    path = LAB / file
+    return dict(l.split("=", 1) for l in path.read_text().split())[name] if path.exists() else ""
+
+
+PASSWORD = secret(".env", "ELASTIC_PASSWORD")
 ES, KB = "http://127.0.0.1:9200", "http://127.0.0.1:5601"
 AUDIT = "-a always,exit -F arch=b64 -S execve -F exe=/usr/bin/touch -k audit-wazuh-c".split()
 rows = []
@@ -187,10 +193,127 @@ def wazuh():
     judge("wrong certificate", "inconclusive", run(t.replace(pin, "0" * 64), ["80792"], 5, env)["80792"])
 
 
+def splunk_lab():
+    """Returns the suite, the environment, and functions for the lab's Splunk."""
+    pem = ssl.get_server_certificate(("127.0.0.1", 8089))
+    pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+    password = secret(".env.splunk", "SPLUNK_PASSWORD")
+    env = {"SPLUNK_PASSWORD": password}
+    t = (LAB / "splunk.yaml").read_text().replace("@PIN@", pin)
+    # Splunk made its certificate for itself, with this name in it.
+    trust = ssl.create_default_context(cadata=pem)
+    trust.minimum_version = ssl.TLSVersion.TLSv1_2
+    trust.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
+    trust.verify_flags &= ~ssl.VERIFY_X509_STRICT
+
+    def api(method, path, ok=(), **form):
+        c = http.client.HTTPSConnection("SplunkServerDefaultCert", 8089, timeout=60)
+        c.sock = trust.wrap_socket(socket.create_connection(("127.0.0.1", 8089), 60), server_hostname="SplunkServerDefaultCert")
+        c.request(method, "/servicesNS/nobody/search/" + path, urllib.parse.urlencode(form) if method == "POST" else None, {
+            "Authorization": "Basic " + base64.b64encode(f"admin:{password}".encode()).decode(), "Content-Type": "application/x-www-form-urlencoded"})
+        r = c.getresponse()
+        text = r.read()
+        c.close()
+        if r.status >= 300 and r.status not in ok:
+            raise SystemExit(f"{method} {path}: {r.status} {text[:500]}")
+        return text
+
+    def saved(name, search, **change):
+        api("DELETE", "saved/searches/" + urllib.parse.quote(name), ok=(404,))
+        form = {"name": name, "search": search, "is_scheduled": "1", "cron_schedule": "* * * * *", "dispatch.earliest_time": "-2m", "dispatch.latest_time": "now",
+                "alert.track": "1", "alert_type": "number of events", "alert_comparator": "greater than", "alert_threshold": "0"}
+        api("POST", "saved/searches", **{**form, **{k.replace("__", "."): v for k, v in change.items()}})
+
+    return t, env, api, saved
+
+
+def started(api, name):
+    """Waits until Splunk runs a new search by its schedule. It can take minutes
+    to notice one, and until then no alert can come."""
+    for _ in range(100):
+        if b"scheduler__" in api("GET", f"saved/searches/{urllib.parse.quote(name)}/history?output_mode=json"):
+            return
+        time.sleep(3)
+    raise SystemExit(f"Splunk never ran {name}")
+
+
+def splunk():
+    t, env, api, saved = splunk_lab()
+    api("DELETE", "admin/macros/pf_touch", ok=(404,))
+    api("POST", "admin/macros", name="pf_touch", definition="type=EXECVE a0=touch")
+    touch = "index=main `pf_touch` (a1=marker OR a2=marker)"
+    saved("PF ok", touch)
+    saved("PF table", touch + ' | eval who=host, what=a0." ".a1 | table who what')
+    saved("PF groups", touch + " | stats count min(_time) as first by host a0 argc | where count>0")
+    saved("PF count", touch + " | stats count | where count>0")
+    saved("PF off", touch, disabled="1")
+    saved("PF no schedule", touch, is_scheduled="0")
+    saved("PF hidden", touch, alert__track="0")
+    saved("PF query", "index=main type=EXECVE a0=touch a1=something-else")
+    saved("PF field", "index=main type=EXECVE process_name=touch")
+    saved("PF later step", touch + " | stats count by host a0 argc | where count>1000")
+    saved("PF threshold", touch, alert_threshold="1000")
+    saved("PF writes", touch + " | stats count by host a0 argc | outputlookup pf_lab.csv")
+    saved("PF hourly", touch, cron_schedule="59 23 31 12 *")
+    saved("PF custom", touch, alert_type="custom", alert_condition="search a1=nothing", alert_comparator="", alert_threshold="")
+    saved("PF own time", touch + " earliest=-5m latest=now | stats count by host a0")
+    for name in ("PF ok", "PF table", "PF groups", "PF own time"):
+        started(api, name)
+    names = ["PF ok", "PF table", "PF groups", "PF count", "PF none", "PF off", "PF no schedule", "PF hidden", "PF query", "PF field", "PF later step", "PF threshold", "PF writes", "PF hourly", "PF custom", "PF own time"]
+    got = run(t, names, 75, env)
+    judge("nothing broken", "detected", got["PF ok"])
+    judge("rule that shows a table", "detected", got["PF table"])
+    judge("rule that counts groups", "detected", got["PF groups"])
+    judge("rule that only counts, cannot be traced", "inconclusive", got["PF count"])
+    judge("rule does not exist", "rule-ready", got["PF none"], "no such rule")
+    judge("rule switched off", "rule-ready", got["PF off"], "switched off")
+    judge("rule has no schedule", "rule-ready", got["PF no schedule"], "no schedule")
+    judge("alerts are not listed, cannot be seen", "inconclusive", got["PF hidden"])
+    judge("wrong value in the search", "matched", got["PF query"], "does not find")
+    judge("field has another name", "parsed", got["PF field"], "process_name")
+    judge("a later step drops the event", "matched", got["PF later step"], "later step")
+    judge("alert asks for more results", "matched", got["PF threshold"], "more than 1000")
+    judge("rule writes a file, so it is not run", "inconclusive", got["PF writes"])
+    judge("rule does not run in time", "alerted", got["PF hourly"])
+    judge("alert has a condition of its own", "alerted", got["PF custom"])
+    judge("rule names its own span of time", "detected", got["PF own time"])
+    # Another program sets the alert off. The event of the test, of the same group
+    # and the same minute, only arrives after that.
+    log = "data/inputs/monitor/" + urllib.parse.quote("/host-audit/audit.log", safe="")
+    saved("PF late", touch + " | stats count by host a0", dispatch__earliest_time="-1m@m", dispatch__latest_time="@m")
+    started(api, "PF late")
+    until = lambda second: time.sleep((second - time.time()) % 60)
+    until(40)
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["touch", "marker"], cwd=tmp, check=True)
+    until(50)
+    again = threading.Timer(22, lambda: api("POST", log + "/enable"))
+    again.start()
+    try:
+        api("POST", log + "/disable")
+        time.sleep(2)
+        judge("something else set the alert off, before the event arrived", "alerted", run(t, ["PF late"], 50, env)["PF late"])
+    finally:
+        again.join()
+    try:
+        api("POST", "data/inputs/monitor/" + urllib.parse.quote("/host-audit/audit.log", safe="") + "/disable")
+        time.sleep(5)
+        judge("events do not reach Splunk", "shipped", run(t, ["PF ok"], 8, env)["PF ok"])
+    finally:
+        api("POST", "data/inputs/monitor/" + urllib.parse.quote("/host-audit/audit.log", safe="") + "/enable")
+    try:
+        sh("auditctl", "-D")
+        judge("sensor does not record", "recorded", run(t, ["PF ok"], 8, env)["PF ok"])
+    finally:
+        sh("auditctl", *AUDIT)
+    judge("index that is not there", "inconclusive", run(t.replace("events_index: main", "events_index: nothing-here"), ["PF ok"], 5, env)["PF ok"])
+    judge("wrong password", "inconclusive", run(t, ["PF ok"], 5, {"SPLUNK_PASSWORD": "wrong"})["PF ok"])
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("elastic", "wazuh"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("elastic", "wazuh", "splunk"):
         raise SystemExit(__doc__)
-    {"elastic": elastic, "wazuh": wazuh}[sys.argv[1]]()
+    {"elastic": elastic, "wazuh": wazuh, "splunk": splunk}[sys.argv[1]]()
     n = {v: sum(r[-1] == v for r in rows) for v in ("right", "narrowed", "wrong")}
     print(f"\n{len(rows)} attempts in {len({r[0] for r in rows})} situations: " + ", ".join(f"{c} {v}" for v, c in n.items()))
     (LAB / f"results-{sys.argv[1]}.json").write_text(json.dumps(

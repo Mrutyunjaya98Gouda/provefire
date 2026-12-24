@@ -13,12 +13,21 @@ import (
 const token = "pf0123456789abcdef"
 
 func TestDrillsAreHarmless(t *testing.T) {
-	if len(All()) != len(Kinds) {
+	for _, system := range []string{drill.Linux, drill.Windows} {
+		harmless(t, system)
+	}
+	if c := Drill(drill.Linux, SystemFile).Attack[0].Creates[0]; drill.Expand([]string{c}, "", token)[0] != systemFile(token) {
+		t.Errorf("the file that is announced is not the one that is made: %s", c)
+	}
+}
+
+func harmless(t *testing.T, system string) {
+	if len(drills[system]) != len(Kinds(system)) {
 		t.Fatal("a kind has no drill")
 	}
-	for _, k := range Kinds {
-		d := Drill(k)
-		if d == nil || !d.Builtin || len(d.Attack) != 1 || d.Attack[0].Run[1] != "activity" || d.Attack[0].Run[2] != k {
+	for _, k := range Kinds(system) {
+		d := Drill(system, k)
+		if d == nil || d.System() != system || !d.Builtin || len(d.Attack) != 1 || d.Attack[0].Run[1] != "activity" || d.Attack[0].Run[2] != k {
 			t.Fatalf("%s: %+v", k, d)
 		}
 		// The command must not carry its own mark. Otherwise the event of its start
@@ -26,9 +35,6 @@ func TestDrillsAreHarmless(t *testing.T) {
 		if s := strings.Join(d.Attack[0].Run, " ") + " " + token; Mark(k, token).MatchString(s) {
 			t.Errorf("%s: the command carries the mark", k)
 		}
-	}
-	if c := Drill(SystemFile).Attack[0].Creates[0]; drill.Expand([]string{c}, "", token)[0] != systemFile(token) {
-		t.Errorf("the file that is announced is not the one that is made: %s", c)
 	}
 }
 
@@ -40,7 +46,7 @@ func TestMarksBelongToOneKindAndToken(t *testing.T) {
 		SystemFile: `/etc/cron.d/provefire-` + token + `.test`,
 		Network:    `"destination":{"ip":"` + ip.String() + `"}`,
 	}
-	for _, k := range Kinds {
+	for _, k := range Kinds(drill.Linux) {
 		for from, text := range texts {
 			if got := Mark(k, token).MatchString(text); got != (k == from) {
 				t.Errorf("mark of %s on %s: %v", k, from, got)
@@ -104,6 +110,10 @@ func TestARemovalDoesNotShowACreation(t *testing.T) {
 			`{"evt.type":"openat","fd.name":"` + path + `"}`:                                                           true,
 			`{"tags":["deleted"],"event":{"action":"creation"},"file":{"path":"` + path + `"}}`:                        true,
 			`{"event":{"action":"creation","type":["creation"]},"file":{"path":"/tmp/other"}}`:                         false,
+			`{"event":{"action":"File created (rule: FileCreate)"},"file":{"path":"` + Trace(k, token) + `"}}`:         true,
+			`{"event":{"action":"File Delete logged (rule: FileDeleteDetected)"},"f":"` + Trace(k, token) + `"}`:       false,
+			`<EventID>11</EventID><Data Name='TargetFilename'>` + Trace(k, token) + `</Data>`:                          true,
+			`<EventID>26</EventID><Data Name='TargetFilename'>` + Trace(k, token) + `</Data>`:                          false,
 		} {
 			if got := ShownBy(k, token, text); got != want {
 				t.Errorf("%s: %v for %s", k, got, text)

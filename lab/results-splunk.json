@@ -1,0 +1,390 @@
+[
+ {
+  "situation": "nothing broken",
+  "variant": "plain",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "nothing broken",
+  "variant": "reordered",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule that shows a table",
+  "variant": "plain",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule that shows a table",
+  "variant": "reordered",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule that counts groups",
+  "variant": "plain",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule that counts groups",
+  "variant": "reordered",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule that only counts, cannot be traced",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "this search counts, and its alert does not name the events behind it",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule that only counts, cannot be traced",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "this search counts, and its alert does not name the events behind it",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not exist",
+  "variant": "plain",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [
+   "parsed"
+  ],
+  "detail": "there is no such rule",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not exist",
+  "variant": "reordered",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [
+   "parsed"
+  ],
+  "detail": "there is no such rule",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule switched off",
+  "variant": "plain",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the rule is switched off",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule switched off",
+  "variant": "reordered",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the rule is switched off",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule has no schedule",
+  "variant": "plain",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the search has no schedule, so it never runs by itself",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule has no schedule",
+  "variant": "reordered",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the search has no schedule, so it never runs by itself",
+  "verdict": "right"
+ },
+ {
+  "situation": "alerts are not listed, cannot be seen",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "this search does not add its alerts to the list of triggered alerts, so nobody can see from outside whether it went off. Switch on the action \"Add to Triggered Alerts\"",
+  "verdict": "right"
+ },
+ {
+  "situation": "alerts are not listed, cannot be seen",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "this search does not add its alerts to the list of triggered alerts, so nobody can see from outside whether it went off. Switch on the action \"Add to Triggered Alerts\"",
+  "verdict": "right"
+ },
+ {
+  "situation": "wrong value in the search",
+  "variant": "plain",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the search does not find the event",
+  "verdict": "right"
+ },
+ {
+  "situation": "wrong value in the search",
+  "variant": "reordered",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the search does not find the event",
+  "verdict": "right"
+ },
+ {
+  "situation": "field has another name",
+  "variant": "plain",
+  "expected": "parsed",
+  "answer": "parsed",
+  "suspects": [],
+  "detail": "the rule needs process_name, which the event does not have",
+  "verdict": "right"
+ },
+ {
+  "situation": "field has another name",
+  "variant": "reordered",
+  "expected": "parsed",
+  "answer": "parsed",
+  "suspects": [],
+  "detail": "the rule needs process_name, which the event does not have",
+  "verdict": "right"
+ },
+ {
+  "situation": "a later step drops the event",
+  "variant": "plain",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the search finds the event, but a later step drops it: stats  count by host a0 argc  | where  count>1000",
+  "verdict": "right"
+ },
+ {
+  "situation": "a later step drops the event",
+  "variant": "reordered",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the search finds the event, but a later step drops it: stats  count by host a0 argc  | where  count>1000",
+  "verdict": "right"
+ },
+ {
+  "situation": "alert asks for more results",
+  "variant": "plain",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the search finds the event, but the alert asks for more than 1000 results",
+  "verdict": "right"
+ },
+ {
+  "situation": "alert asks for more results",
+  "variant": "reordered",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the search finds the event, but the alert asks for more than 1000 results",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule writes a file, so it is not run",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "it cannot be told which events an alert of this search stands for: cannot be checked: ProveFire does not run searches with the command outputlookup",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule writes a file, so it is not run",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "it cannot be told which events an alert of this search stands for: cannot be checked: ProveFire does not run searches with the command outputlookup",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not run in time",
+  "variant": "plain",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [],
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 4, PF fixed 7, PF groups, PF fixed 10, PF ok, PF fixed 6, PF late, PF fixed 0, PF fixed 13, PF table, PF fixed 12, PF fixed 8, PF fixed 1, PF fixed 11, PF own time, PF fixed 3, PF fixed 2",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule does not run in time",
+  "variant": "reordered",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [],
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 7, PF groups, PF ok, PF late, PF fixed 13, PF fixed 9, PF table, PF fixed 1, PF fixed 11, PF own time, PF fixed 5, PF fixed 3",
+  "verdict": "right"
+ },
+ {
+  "situation": "alert has a condition of its own",
+  "variant": "plain",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [
+   "parsed",
+   "matched"
+  ],
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 4, PF fixed 7, PF groups, PF fixed 10, PF ok, PF fixed 6, PF late, PF fixed 0, PF fixed 13, PF table, PF fixed 12, PF fixed 8, PF fixed 1, PF fixed 11, PF own time, PF fixed 3, PF fixed 2",
+  "verdict": "right"
+ },
+ {
+  "situation": "alert has a condition of its own",
+  "variant": "reordered",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [
+   "parsed",
+   "matched"
+  ],
+  "detail": "no alert of this rule within 1m15s. Other rules raised one: PF fixed 7, PF groups, PF ok, PF late, PF fixed 13, PF fixed 9, PF table, PF fixed 1, PF fixed 11, PF own time, PF fixed 5, PF fixed 3",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule names its own span of time",
+  "variant": "plain",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule names its own span of time",
+  "variant": "reordered",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "something else set the alert off, before the event arrived",
+  "variant": "plain",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [],
+  "detail": "no alert of this rule within 50s",
+  "verdict": "right"
+ },
+ {
+  "situation": "something else set the alert off, before the event arrived",
+  "variant": "reordered",
+  "expected": "alerted",
+  "answer": "alerted",
+  "suspects": [],
+  "detail": "no alert of this rule within 50s",
+  "verdict": "right"
+ },
+ {
+  "situation": "events do not reach Splunk",
+  "variant": "plain",
+  "expected": "shipped",
+  "answer": "shipped",
+  "suspects": [],
+  "detail": "nothing in the SIEM",
+  "verdict": "right"
+ },
+ {
+  "situation": "events do not reach Splunk",
+  "variant": "reordered",
+  "expected": "shipped",
+  "answer": "shipped",
+  "suspects": [],
+  "detail": "nothing in the SIEM",
+  "verdict": "right"
+ },
+ {
+  "situation": "sensor does not record",
+  "variant": "plain",
+  "expected": "recorded",
+  "answer": "recorded",
+  "suspects": [],
+  "detail": "nothing in the machine's own log",
+  "verdict": "right"
+ },
+ {
+  "situation": "sensor does not record",
+  "variant": "reordered",
+  "expected": "recorded",
+  "answer": "recorded",
+  "suspects": [],
+  "detail": "nothing in the machine's own log",
+  "verdict": "right"
+ },
+ {
+  "situation": "index that is not there",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "Splunk has no index nothing-here, or this account may not read it",
+  "verdict": "right"
+ },
+ {
+  "situation": "index that is not there",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "Splunk has no index nothing-here, or this account may not read it",
+  "verdict": "right"
+ },
+ {
+  "situation": "wrong password",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "POST https://127.0.0.1:8089/servicesNS/nobody/search/search/v2/jobs/export: 401 Unauthorized: {\"messages\":[{\"type\":\"ERROR\",\"text\":\"Unauthorized\"}]}",
+  "verdict": "right"
+ },
+ {
+  "situation": "wrong password",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "POST https://127.0.0.1:8089/servicesNS/nobody/search/search/v2/jobs/export: 401 Unauthorized: {\"messages\":[{\"type\":\"ERROR\",\"text\":\"Unauthorized\"}]}",
+  "verdict": "right"
+ }
+]

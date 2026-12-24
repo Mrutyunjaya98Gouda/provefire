@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 )
 
 const goodSuite = `schema: 1
@@ -86,5 +88,30 @@ func TestLastWordsOfAnAgent(t *testing.T) {
 	_, _, err := Probe(t.Context(), []string{"sh", "-c", "exec >&-; sleep 0.1; echo reason >&2"})
 	if err == nil || !strings.Contains(err.Error(), "the agent ended: reason") {
 		t.Error(err)
+	}
+}
+
+func TestSystemOfATarget(t *testing.T) {
+	linux, windows := &drill.Drill{ID: "l", Risk: "read-only"}, &drill.Drill{ID: "w", Risk: "read-only", Platform: drill.Windows}
+	a, b := Target{Name: "a"}, Target{Name: "b", System: drill.Windows}
+	for name, x := range map[string]struct {
+		targets []Target
+		checks  []Check
+		want    string
+	}{
+		"each on its own system": {[]Target{a, b}, []Check{{Drill: "l", Rule: "r"}, {Drill: "w", Rule: "r"}}, ""},
+		"none has the system":    {[]Target{a}, []Check{{Drill: "l", Rule: "r"}, {Drill: "w", Rule: "r"}}, "no target has that system"},
+		"named, but wrong":       {[]Target{a, b}, []Check{{Drill: "l", Rule: "r", Targets: []string{"b"}}}, "has windows"},
+		"one is left out":        {[]Target{a, b}, []Check{{Drill: "l", Rule: "r"}}, "would not be tested"},
+	} {
+		r := &Runner{Suite: &Suite{Targets: x.targets, Checks: x.checks}, Drills: []*drill.Drill{linux, windows}, Scope: &scope.Scope{Risk: []string{"read-only"}, Drills: []scope.Pin{{ID: "l", SHA256: ""}, {ID: "w", SHA256: ""}}}}
+		err := r.CheckDrills()
+		if x.want == "" && err != nil || x.want != "" && (err == nil || !strings.Contains(err.Error(), x.want)) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	s := &session{hello: agent.Hello{OS: "windows", Hostname: "a"}}
+	if err := new(Runner).admit(a, s); err == nil || !strings.Contains(err.Error(), "it has windows") {
+		t.Errorf("another system than in the suite was accepted: %v", err)
 	}
 }

@@ -34,6 +34,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/daily"
 )
 
 //go:embed web
@@ -52,6 +54,8 @@ type Options struct {
 	Open func(path string) error
 	Out  io.Writer
 	Port int
+	// Planner is only set in tests. Otherwise the one of the system is used.
+	Planner daily.Planner
 }
 
 const securityPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
@@ -205,7 +209,7 @@ func refuse(w http.ResponseWriter, code int, text string) {
 func static(demo bool) http.Handler {
 	// Not from the system's list, which can be wrong on Windows.
 	types := map[string]string{".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-		".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
+		".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
 	// A request only chooses from this list. It never becomes a path.
 	pages := map[string][]byte{}
 	entries, _ := embedded.ReadDir("web")

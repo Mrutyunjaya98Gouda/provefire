@@ -4,14 +4,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +18,7 @@ import (
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/history"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 )
@@ -28,10 +27,9 @@ import (
 // place for a permission or an approval.
 type store struct{ suite string }
 
-func (s store) dir() string     { return filepath.Dir(s.suite) }
-func (s store) results() string { return filepath.Join(s.dir(), "results") }
-func (s store) watches() string { return filepath.Join(s.dir(), "blind-spots") }
-func (s store) drills() string  { return filepath.Join(s.dir(), "drills") }
+func (s store) dir() string             { return filepath.Dir(s.suite) }
+func (s store) history() history.Folder { return history.Folder(s.dir()) }
+func (s store) drills() string          { return filepath.Join(s.dir(), "drills") }
 
 // files is one consistent look at the settings.
 type files struct {
@@ -92,6 +90,11 @@ func (f *files) drill(id string) (*drill.Drill, error) {
 		return nil, fmt.Errorf("there is no test %q", id)
 	}
 	return f.drills[i], nil
+}
+
+// has tells whether a known test is there, whatever the name of its file.
+func (f *files) has(digest string) bool {
+	return slices.ContainsFunc(f.drills, func(d *drill.Drill) bool { return d.Digest == digest })
 }
 
 func readSmall(path string) ([]byte, error) {
@@ -305,94 +308,4 @@ func (s store) choose(f *files, id, rule string) error {
 		}
 		return fmt.Errorf("this test has several rules in %s. Change them there", s.suite)
 	})
-}
-
-// ---- results ----
-
-var resultName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`)
-
-func (s store) save(rep *check.Report) error {
-	return save(s.results(), rep.Started, func(w io.Writer) error { return report.JSON(w, rep) })
-}
-
-func (s store) saveWatch(rep *check.WatchReport) error {
-	return save(s.watches(), rep.Started, func(w io.Writer) error { return report.WatchJSON(w, rep) })
-}
-
-// save writes a new file that is named after its time.
-func save(folder string, started time.Time, write func(io.Writer) error) error {
-	if err := os.MkdirAll(folder, 0o700); err != nil {
-		return err
-	}
-	base := started.UTC().Format("20060102T150405Z")
-	name := base
-	for i := 2; ; i++ {
-		if _, err := os.Lstat(filepath.Join(folder, name+".json")); errors.Is(err, fs.ErrNotExist) {
-			break
-		}
-		if i > 999 {
-			return errors.New("there are too many results of the same second")
-		}
-		name = fmt.Sprintf("%s-%d", base, i)
-	}
-	return report.WriteFile(filepath.Join(folder, name+".json"), write)
-}
-
-func (s store) read(name string) (*check.Report, error) {
-	var rep check.Report
-	if err := read(s.results(), name, &rep); err != nil {
-		return nil, err
-	}
-	if rep.Schema != 1 {
-		return nil, fmt.Errorf("the result %s is not from this version", name)
-	}
-	return &rep, nil
-}
-
-func (s store) readWatch(name string) (*check.WatchReport, error) {
-	var rep check.WatchReport
-	if err := read(s.watches(), name, &rep); err != nil {
-		return nil, err
-	}
-	if rep.Schema != check.WatchSchema {
-		return nil, fmt.Errorf("the result %s is not from this version", name)
-	}
-	return &rep, nil
-}
-
-func read(folder, name string, into any) error {
-	if !resultName.MatchString(name) {
-		return errors.New("there is no such result")
-	}
-	f, err := os.Open(filepath.Join(folder, name+".json"))
-	if err != nil {
-		return errors.New("there is no such result")
-	}
-	defer f.Close()
-	if err := json.NewDecoder(io.LimitReader(f, 64<<20)).Decode(into); err != nil {
-		return fmt.Errorf("the result %s cannot be read: %w", name, err)
-	}
-	return nil
-}
-
-// names lists the results in a folder, newest first.
-func names(folder string) ([]string, error) {
-	entries, err := os.ReadDir(folder)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	var out []string
-	for _, e := range entries {
-		if n, ok := strings.CutSuffix(e.Name(), ".json"); ok && resultName.MatchString(n) {
-			out = append(out, n)
-		}
-	}
-	slices.SortFunc(out, func(a, b string) int {
-		// "-10" comes after "-9".
-		if len(a) != len(b) && a[:16] == b[:16] {
-			return len(b) - len(a)
-		}
-		return strings.Compare(b, a)
-	})
-	return out, err
 }

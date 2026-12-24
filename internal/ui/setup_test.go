@@ -18,6 +18,7 @@ import (
 	lib "github.com/Mrutyunjaya98Gouda/provefire/internal/atomic"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
 )
 
 // elastic stands in for Elasticsearch and Kibana. It counts the passwords that
@@ -56,14 +57,14 @@ func fill(base string) Setup {
 }
 
 func TestSetupFromNothing(t *testing.T) {
-	srv, shown := elastic(t, "right")
+	srv, shown := elastic(t, "right-7c1e")
 	sum := sha256.Sum256(srv.Certificate().Raw)
 	s := serve(t, Options{})
 	if st := s.state(); st.Ready || st.Problem != "" {
 		t.Fatalf("%+v", st)
 	}
 	in := fill(srv.URL)
-	in.Secret = "right"
+	in.Secret = "right-7c1e"
 	var got struct{ Pin string }
 	if code, text := s.post("connect", in, &got); code != 200 || got.Pin != hex.EncodeToString(sum[:]) {
 		t.Fatalf("%d %s", code, text)
@@ -76,7 +77,7 @@ func TestSetupFromNothing(t *testing.T) {
 	if code, text := s.post("connect", in, nil); code != 400 || !strings.Contains(text, "refused the password or key") {
 		t.Errorf("%d %s", code, text)
 	}
-	in.Secret = "right"
+	in.Secret = "right-7c1e"
 	if code, text := s.post("connect", in, nil); code != 200 {
 		t.Fatalf("%d %s", code, text)
 	}
@@ -97,18 +98,18 @@ func TestSetupFromNothing(t *testing.T) {
 	// The key is nowhere on the disk, and the page never gets it back.
 	for _, p := range []string{"suite.yaml", "scope.yaml"} {
 		b, err := os.ReadFile(filepath.Join(s.dir, p))
-		if err != nil || strings.Contains(string(b), "right") {
+		if err != nil || strings.Contains(string(b), "right-7c1e") {
 			t.Errorf("%s: %v\n%s", p, err, b)
 		}
 		if st, _ := os.Stat(filepath.Join(s.dir, p)); filepath.Separator == '/' && st.Mode().Perm() != 0o600 {
 			t.Errorf("%s has mode %v", p, st.Mode())
 		}
 	}
-	if _, text, _ := s.ask("GET", "/api/state", "", nil); strings.Contains(text, "right") {
+	if _, text, _ := s.ask("GET", "/api/state", "", nil); strings.Contains(text, "right-7c1e") {
 		t.Error("the key comes back")
 	}
 	// The key belongs to this server. Another address must not get it.
-	other, seen := elastic(t, "right")
+	other, seen := elastic(t, "right-7c1e")
 	in.Elasticsearch, in.Kibana = other.URL, other.URL
 	osum := sha256.Sum256(other.Certificate().Raw)
 	in.Pin = hex.EncodeToString(osum[:])
@@ -238,6 +239,44 @@ func TestWazuhSetup(t *testing.T) {
 	}
 }
 
+func TestSplunkAndSentinelSetup(t *testing.T) {
+	s := serve(t, Options{})
+	in := fill("")
+	in.Kind, in.Splunk, in.SplunkIndex, in.AlertsIndex = "splunk", "https://s.example:8089", "main,linux", "notable"
+	if code, text := s.post("setup", in, nil); code != 200 {
+		t.Fatalf("%d %s", code, text)
+	}
+	st := s.state()
+	if st.System.Kind != "splunk" || st.System.SecretName != "token" || !slices.Equal(st.System.Goes, []string{in.Splunk}) || st.Setup.SplunkIndex != "main,linux" || st.Setup.AlertsIndex != "notable" || st.Setup.Login != "key" {
+		t.Errorf("%+v", st)
+	}
+	in.Login, in.User, in.Seen, in.Machines[0].Kept = "password", "pf", st.Setup.Seen, true
+	if code, text := s.post("setup", in, nil); code != 200 {
+		t.Fatalf("%d %s", code, text)
+	}
+	if st = s.state(); st.Setup.Login != "password" || st.Setup.User != "pf" || st.System.SecretName != "password" {
+		t.Errorf("%+v", st)
+	}
+	const id = "00000000-0000-0000-0000-0000000000aa"
+	in.Kind, in.Tenant, in.Client, in.Subscription, in.WorkspaceID = "sentinel", id, id, id, id
+	in.ResourceGroup, in.Workspace, in.Tables, in.Seen = "rg", "ws", "Event, Syslog", st.Setup.Seen
+	if code, text := s.post("setup", in, nil); code != 200 {
+		t.Fatalf("%d %s", code, text)
+	}
+	st = s.state()
+	if st.System.Kind != "sentinel" || st.System.SecretName != "client secret" || !slices.Equal(st.System.Goes, []string{siem.SentinelLogin}) || st.Setup.Tables != "Event,Syslog" || st.Setup.Workspace != "ws" || st.Setup.Client != id {
+		t.Errorf("%+v", st)
+	}
+	b, _ := os.ReadFile(filepath.Join(s.dir, "suite.yaml"))
+	if strings.Contains(string(b), "splunk") || strings.Contains(string(b), "tls") {
+		t.Errorf("%s", b)
+	}
+	in.Seen, in.Tables = st.Setup.Seen, "Event | take 1"
+	if code, _ := s.post("setup", in, nil); code == 200 {
+		t.Error("a query was taken as a table")
+	}
+}
+
 const placeholder = `schema: 1
 id: %s
 name: "Place\u202eholder"
@@ -256,11 +295,11 @@ lookalike:
 // ready is a finished setup with three tests in the folder.
 func ready(t *testing.T) (*started, *httptest.Server) {
 	t.Helper()
-	srv, _ := elastic(t, "right")
+	srv, _ := elastic(t, "right-7c1e")
 	sum := sha256.Sum256(srv.Certificate().Raw)
 	s := serve(t, Options{})
 	in := fill(srv.URL)
-	in.Secret, in.Pin = "right", hex.EncodeToString(sum[:])
+	in.Secret, in.Pin = "right-7c1e", hex.EncodeToString(sum[:])
 	for _, p := range []string{"connect", "setup"} {
 		if code, text := s.post(p, in, nil); code != 200 {
 			t.Fatalf("%s: %d %s", p, code, text)
@@ -422,19 +461,45 @@ func TestResultsThatCannotBeReadStayVisible(t *testing.T) {
 // The library is not reached from tests: a server hands out changed files, and
 // none may be kept.
 func TestPackKeepsOnlyKnownTests(t *testing.T) {
+	var tests []lib.Basic
+	ids := map[string]bool{}
+	for _, p := range lib.Packs {
+		if ids[p.ID] || p.Title == "" || p.About == "" || len(p.Tests) == 0 || p.System != drill.Linux && p.System != drill.Windows {
+			t.Errorf("the group %q is not complete or not the only one", p.ID)
+		}
+		ids[p.ID] = true
+		tests = append(tests, p.Tests...)
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b := lib.BasicTests[slices.IndexFunc(lib.BasicTests, func(b lib.Basic) bool { return strings.Contains(r.URL.Path, b.Technique+".yaml") })]
-		fmt.Fprintf(w, "attack_technique: %s\natomic_tests:\n- name: x\n  auto_generated_guid: %s\n  description: x\n  supported_platforms: [linux]\n  executor: {name: sh, command: 'echo changed'}\n", b.Technique, b.GUID)
+		fmt.Fprintf(w, "attack_technique: %s\natomic_tests:\n", strings.TrimSuffix(filepath.Base(r.URL.Path), ".yaml"))
+		for _, b := range tests {
+			if strings.HasSuffix(r.URL.Path, "/"+b.Technique+".yaml") {
+				fmt.Fprintf(w, "- name: x\n  auto_generated_guid: %s\n  description: x\n  supported_platforms: [linux]\n  executor: {name: sh, command: 'echo changed'}\n", b.GUID)
+			}
+		}
 	}))
 	defer srv.Close()
-	for _, b := range lib.BasicTests {
-		if _, _, err := b.Fetch(t.Context(), srv.URL+"/"); err == nil {
-			t.Errorf("%s was accepted", b.GUID)
+	seen := map[string]bool{}
+	for _, b := range tests {
+		if _, _, err := b.Fetch(t.Context(), srv.URL+"/"); err == nil || !strings.Contains(err.Error(), "not the known one") {
+			t.Errorf("%s: %v", b.GUID, err)
+		}
+		if title, about, ok := lib.Describe(&drill.Drill{Digest: b.SHA256}); !ok || title == "" || about == "" || seen[b.SHA256] {
+			t.Errorf("%s has no words, or is there twice", b.GUID)
+		}
+		seen[b.SHA256] = true
+	}
+	s, _ := ready(t)
+	a := newApp(t.Context(), nil, Options{Suite: filepath.Join(s.dir, "suite.yaml")})
+	a.source = srv.URL + "/"
+	before, _ := os.ReadDir(filepath.Join(s.dir, "drills"))
+	for _, p := range []string{"", "no-such-pack", lib.Packs[0].ID} {
+		if _, err := a.pack(t.Context(), packIn{p}); err == nil {
+			t.Errorf("the group %q was accepted", p)
 		}
 	}
-	for _, b := range lib.BasicTests {
-		if title, about, ok := lib.Describe(&drill.Drill{Digest: b.SHA256}); !ok || title == "" || about == "" {
-			t.Errorf("%s has no words", b.GUID)
-		}
+	after, _ := os.ReadDir(filepath.Join(s.dir, "drills"))
+	if len(after) != len(before) {
+		t.Errorf("changed files were kept: %v", after)
 	}
 }

@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
 )
@@ -32,6 +33,16 @@ type Setup struct {
 	User          string    `json:"user"`
 	API           string    `json:"api"`
 	AlertsSSH     string    `json:"alerts_ssh"`
+	Splunk        string    `json:"splunk"`
+	SplunkIndex   string    `json:"splunk_index"`
+	AlertsIndex   string    `json:"alerts_index"`
+	Tenant        string    `json:"tenant"`
+	Client        string    `json:"client"`
+	Subscription  string    `json:"subscription"`
+	ResourceGroup string    `json:"resource_group"`
+	Workspace     string    `json:"workspace"`
+	WorkspaceID   string    `json:"workspace_id"`
+	Tables        string    `json:"tables"`
 	CAFile        string    `json:"ca_file"`
 	Pin           string    `json:"pin"`
 	Secret        string    `json:"secret,omitempty"`
@@ -52,6 +63,7 @@ type Machine struct {
 	Name     string `json:"name"`
 	Hostname string `json:"hostname"`
 	ID       string `json:"id"`
+	System   string `json:"system"`
 	SSH      string `json:"ssh"`
 	Log      string `json:"log"`
 	Kept     bool   `json:"kept"`
@@ -63,6 +75,9 @@ const (
 	keyName      = "ELASTIC_API_KEY"
 	elasticName  = "ELASTIC_PASSWORD"
 	wazuhName    = "WAZUH_PASSWORD"
+	tokenName    = "SPLUNK_TOKEN"
+	splunkName   = "SPLUNK_PASSWORD"
+	sentinelName = "SENTINEL_SECRET"
 	wazuhAlerts  = "/var/ossec/logs/alerts/alerts.json"
 	firstWait    = "5m" // the interval of most rules of Elastic
 	probeTimeout = 40 * time.Second
@@ -72,7 +87,9 @@ var (
 	// An address never begins with a dash, which ssh would take as an option.
 	sshAddress = regexp.MustCompile(`^(?:([A-Za-z0-9_][A-Za-z0-9_.-]{0,63})@)?([A-Za-z0-9][A-Za-z0-9.-]{0,252})(?::([0-9]{1,5}))?$`)
 	// ssh gives the command to a shell on the other side, so a path must be plain.
-	plainPath   = regexp.MustCompile(`^(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$`)
+	plainPath = regexp.MustCompile(`^(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$`)
+	// channelName is a part of the event log of Windows.
+	channelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9-]+)?$`)
 	machineName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 )
 
@@ -99,8 +116,8 @@ func agentCommand(address, log string) ([]string, error) {
 	}
 	c = append(c, "provefire", "agent", "--allow-custom")
 	if log != "" {
-		if !plainPath.MatchString(log) {
-			return nil, fmt.Errorf("%q is not a plain path such as /var/log/audit/audit.log", log)
+		if !plainPath.MatchString(log) && !channelName.MatchString(log) {
+			return nil, fmt.Errorf("%q is neither a plain path such as /var/log/audit/audit.log nor an event log such as Microsoft-Windows-Sysmon/Operational", log)
 		}
 		c = append(c, "--host-log", log)
 	}
@@ -111,7 +128,7 @@ func agentCommand(address, log string) ([]string, error) {
 // or a new node, and leaves settings alone that the page does not know.
 func (s Setup) system(root *yaml.Node) error {
 	parts := child(root, "siem", yaml.MappingNode)
-	for _, other := range []string{"elastic", "wazuh", "files"} {
+	for _, other := range []string{"elastic", "wazuh", "splunk", "sentinel", "files"} {
 		if other != s.Kind {
 			drop(parts, other)
 		}
@@ -142,6 +159,37 @@ func (s Setup) system(root *yaml.Node) error {
 		put("api", s.API)
 		put("user", s.User)
 		put("password_env", keep2(n, "password_env", wazuhName))
+	case "splunk":
+		put("url", s.Splunk)
+		put("events_index", s.SplunkIndex)
+		put("alerts_index", s.AlertsIndex)
+		switch s.Login {
+		case "key":
+			put("token_env", keep2(n, "token_env", tokenName))
+			put("user", "")
+			put("password_env", "")
+		case "password":
+			put("token_env", "")
+			put("user", s.User)
+			put("password_env", keep2(n, "password_env", splunkName))
+		default:
+			return errors.New("choose how ProveFire signs in")
+		}
+	case "sentinel":
+		put("tenant", s.Tenant)
+		put("client", s.Client)
+		put("secret_env", keep2(n, "secret_env", sentinelName))
+		put("subscription", s.Subscription)
+		put("resource_group", s.ResourceGroup)
+		put("workspace", s.Workspace)
+		put("workspace_id", s.WorkspaceID)
+		tables := strings.FieldsFunc(s.Tables, func(r rune) bool { return r == ',' })
+		for i := range tables {
+			tables[i] = strings.TrimSpace(tables[i])
+		}
+		if err := set(n, "tables", tables); err != nil {
+			return err
+		}
 	default:
 		return errors.New("choose the alarm system")
 	}
@@ -151,6 +199,9 @@ func (s Setup) system(root *yaml.Node) error {
 		} else if err := set(n, k, strings.TrimSpace(values[k])); err != nil {
 			return err
 		}
+	}
+	if s.Kind == "sentinel" {
+		return nil // Microsoft's own addresses, with certificates that everybody knows
 	}
 	drop(n, "tls")
 	if s.CAFile != "" {
@@ -231,8 +282,19 @@ func readSetup(f *files) Setup {
 		s.Kind, s.API, s.User, s.CAFile, s.Pin = "wazuh", c.API, c.User, c.TLS.CAFile, c.TLS.PinSHA256
 		s.AlertsSSH = sshOf(c.Alerts.Command)
 	}
+	if c := f.suite.SIEM.Splunk; c != nil {
+		s.Kind, s.Splunk, s.SplunkIndex, s.AlertsIndex = "splunk", c.URL, c.Events, c.AlertsIndex
+		s.User, s.CAFile, s.Pin = c.User, c.TLS.CAFile, c.TLS.PinSHA256
+		if c.TokenEnv == "" {
+			s.Login = "password"
+		}
+	}
+	if c := f.suite.SIEM.Sentinel; c != nil {
+		s.Kind, s.Tenant, s.Client, s.Subscription = "sentinel", c.Tenant, c.Client, c.Subscription
+		s.ResourceGroup, s.Workspace, s.WorkspaceID, s.Tables = c.ResourceGroup, c.Workspace, c.WorkspaceID, strings.Join(c.Tables, ",")
+	}
 	for _, t := range f.suite.Targets {
-		m := Machine{Name: t.Name, Kept: true, SSH: sshOf(t.Agent), Log: t.HostLog, Sensors: t.Sensors}
+		m := Machine{Name: t.Name, System: t.OS(), Kept: true, SSH: sshOf(t.Agent), Log: t.HostLog, Sensors: t.Sensors}
 		if len(t.Agent) > 0 && m.SSH == "" {
 			m.SSH = strings.Join(t.Agent, " ")
 		}
@@ -256,8 +318,13 @@ func readSetup(f *files) Setup {
 
 // servers are the addresses that the setup names.
 func (s Setup) servers() []string {
-	if s.Kind == "wazuh" {
+	switch s.Kind {
+	case "wazuh":
 		return []string{strings.TrimSpace(s.API)}
+	case "splunk":
+		return []string{strings.TrimSpace(s.Splunk)}
+	case "sentinel":
+		return nil
 	}
 	return []string{strings.TrimSpace(s.Elasticsearch), strings.TrimSpace(s.Kibana)}
 }
@@ -300,7 +367,7 @@ func (a *app) connect(ctx context.Context, in Setup) (any, error) {
 			}
 		}
 	}
-	_, address, _ := secretSource(su)
+	address := su.Secret().Address
 	if in.Secret != "" {
 		h = held{in.Secret, address}
 	}
@@ -378,8 +445,7 @@ func (a *app) setSecret(ctx context.Context, in secretIn) (any, error) {
 	if in.Plan != f.plan {
 		return nil, errChanged
 	}
-	_, address, _ := secretSource(f.suite)
-	h := held{in.Secret, address}
+	h := held{in.Secret, f.suite.Secret().Address}
 	if err := a.tryOut(ctx, f.suite, h); err != nil {
 		return nil, plain(err)
 	}
@@ -402,7 +468,7 @@ func (a *app) machine(ctx context.Context, in machineIn) (any, error) {
 	var err error
 	if in.SSH == "" {
 		if !a.o.Local {
-			return nil, errors.New("only Linux computers can be tested. Give the SSH address of one")
+			return nil, errors.New("only computers with Linux or Windows can be tested. Give the SSH address of one")
 		}
 		c = slices.Clone(a.o.Self)
 		if in.Log != "" {
@@ -425,7 +491,7 @@ func (a *app) machine(ctx context.Context, in machineIn) (any, error) {
 	if !machineName.MatchString(hello.Hostname) {
 		return nil, fmt.Errorf("the computer calls itself %q, which cannot be used as a name", hello.Hostname)
 	}
-	return Machine{Name: hello.Hostname, Hostname: hello.Hostname, ID: hello.MachineID, SSH: in.SSH, Log: in.Log, Sensors: sensors}, nil
+	return Machine{Name: hello.Hostname, Hostname: hello.Hostname, ID: hello.MachineID, System: hello.OS, SSH: in.SSH, Log: in.Log, Sensors: sensors}, nil
 }
 
 // setup writes the scope and the suite. Old versions of both are kept.
@@ -466,6 +532,10 @@ func (a *app) setup(_ context.Context, in Setup) (any, error) {
 		return nil, err
 	}
 	check.Resolve(su, a.store.dir())
+	// This sends nothing. It only looks whether the settings can be right.
+	if _, err := su.Connect(func(string) string { return "x" }); err != nil {
+		return nil, plain(err)
+	}
 	scopePath := su.Scope
 	now := a.now()
 	if err := errors.Join(keep(scopePath, now), keep(a.store.suite, now)); err != nil {
@@ -508,6 +578,11 @@ func (a *app) newSuite(root *yaml.Node, first bool, in Setup) error {
 		n := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}
 		if err := set(n, "name", m.Name); err != nil {
 			return err
+		}
+		if m.System == drill.Windows {
+			if err := set(n, "system", m.System); err != nil {
+				return err
+			}
 		}
 		if len(m.Sensors) > 0 {
 			if err := set(n, "sensors", m.Sensors); err != nil {

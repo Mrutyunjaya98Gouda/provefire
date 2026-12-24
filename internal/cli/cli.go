@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -21,7 +20,9 @@ import (
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/atomic"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/daily"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/notify"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
@@ -31,11 +32,14 @@ import (
 const usage = `ProveFire checks whether your security alerts really go off.
 
   provefire lint PATH...               check drill files and print their sha256
+  provefire tests [GROUP FOLDER]       list the known groups of tests, or download one, run nothing
   provefire import-atomic ATOMICS OUT GUID...   make drills from Atomic Red Team, run nothing
   provefire doctor SUITE               check permission, machines, SIEM and rules, run no drill
   provefire plan SUITE                 show every command, run nothing
   provefire run [options] SUITE        run the drills and check the alerts
   provefire blind-spots [options] SUITE   check whether the sensors run and what they do not see
+  provefire daily [--message] SUITE    run the drills, keep the result, tell people only about news
+  provefire schedule [options] SUITE   start "daily" by itself every day, or show the plan
   provefire ui [SUITE]                 open the interface in the browser, only on this computer
   provefire diff BEFORE.json AFTER.json   compare two runs
   provefire cleanup                    finish the cleanup of a run that was cut off
@@ -72,7 +76,7 @@ func Main(e Env) int {
 	defer stop()
 	commands := map[string]func(context.Context, []string) (int, error){
 		"lint": e.lint, "doctor": e.doctor, "plan": e.plan, "run": e.run, "diff": e.diff, "cleanup": e.cleanup, "agent": e.agent,
-		"import-atomic": e.importAtomic, "ui": e.ui, "blind-spots": e.blindSpots,
+		"import-atomic": e.importAtomic, "tests": e.tests, "ui": e.ui, "blind-spots": e.blindSpots, "daily": e.daily, "schedule": e.schedule,
 		// Not in the help: it does the harmless work of "blind-spots".
 		"activity": func(_ context.Context, args []string) (int, error) {
 			if err := activity.Main(args, e.Getenv(agent.TokenEnv)); err != nil {
@@ -163,6 +167,47 @@ func (e Env) importAtomic(_ context.Context, args []string) (int, error) {
 	return code, nil
 }
 
+// tests lists the groups of known tests, or downloads one of them.
+func (e Env) tests(ctx context.Context, args []string) (int, error) {
+	if len(args) == 0 {
+		for _, p := range atomic.Packs {
+			note := ""
+			if !p.Tried {
+				note = " Not tried in the lab of ProveFire yet."
+			}
+			fmt.Fprintf(e.Out, "%-20s %2d tests for %s. %s%s\n", p.ID, len(p.Tests), p.System, p.About, note)
+		}
+		return 0, nil
+	}
+	if len(args) != 2 {
+		return check.ExitUsage, errors.New("tests needs a group and a folder, or nothing to see the groups")
+	}
+	p, ok := atomic.FindPack(args[0])
+	if !ok {
+		return check.ExitUsage, fmt.Errorf("there is no group %q", args[0])
+	}
+	if err := os.MkdirAll(args[1], 0o700); err != nil {
+		return check.ExitUsage, err
+	}
+	for _, b := range p.Tests {
+		id, data, err := b.Fetch(ctx, atomic.Source)
+		if err != nil {
+			return check.ExitInconclusive, fmt.Errorf("%q could not be fetched: %w", b.Title, err)
+		}
+		path := filepath.Join(args[1], id+".yaml")
+		if _, err := os.Lstat(path); err == nil {
+			fmt.Fprintf(e.Out, "is there  %s\n", path)
+			continue
+		}
+		if err := report.WriteFile(path, func(w io.Writer) error { _, err := w.Write(data); return err }); err != nil {
+			return check.ExitInconclusive, err
+		}
+		fmt.Fprintf(e.Out, "written   %s  sha256 %s\n", path, b.SHA256)
+	}
+	fmt.Fprintln(e.Out, "Nothing ran. Read each file, then add its sha256 to the scope to approve it.")
+	return 0, nil
+}
+
 func (e Env) load(path string) (*check.Runner, error) { return e.open(path, false) }
 
 // open reads the settings. A draft may lack checks.
@@ -193,7 +238,7 @@ func (e Env) open(path string, draft bool) (*check.Runner, error) {
 			drills = append(drills, d)
 		}
 	}
-	system, err := s.Connect(e.Getenv)
+	system, err := s.Connect(daily.Getenv(filepath.Dir(path), s, e.Getenv))
 	if err != nil {
 		return nil, err
 	}
@@ -221,14 +266,14 @@ func (e Env) plan(_ context.Context, args []string) (int, error) {
 		return check.ExitUsage, err
 	}
 	for _, c := range r.Suite.Checks {
-		on := c.Targets
-		if len(on) == 0 {
-			for _, t := range r.Suite.Targets {
-				on = append(on, t.Name)
-			}
-		}
 		for _, d := range r.Drills {
 			if d.ID == c.Drill {
+				var on []string
+				for _, t := range r.Suite.Targets {
+					if c.Applies(t, d) {
+						on = append(on, t.Name)
+					}
+				}
 				fmt.Fprintf(e.Out, "%s, on %s, expecting rule %s\n  risk: %s\n  why it is safe: %s\n", report.Clean(d.Name),
 					strings.Join(on, ", "), report.Clean(c.Rule), d.Risk, report.Clean(d.Safe))
 				e.planVariants("attack", d.Attack)
@@ -412,6 +457,166 @@ func (e Env) blindSpots(ctx context.Context, args []string) (int, error) {
 	return code, runErr
 }
 
+// title gives the plain words for a known test.
+func title(drills []*drill.Drill) func(id, name string) string {
+	return func(id, name string) string {
+		for _, d := range drills {
+			if t, _, ok := atomic.Describe(d); d.ID == id && ok {
+				return t
+			}
+		}
+		return name
+	}
+}
+
+func (e Env) daily(ctx context.Context, args []string) (int, error) {
+	f := e.flags("daily")
+	try := f.Bool("message", false, "only send a message to see whether it arrives, run no drill")
+	if err := f.Parse(args); err != nil {
+		return check.ExitUsage, nil
+	}
+	p, err := one(f.Args(), "suite file")
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	su, err := check.LoadSuite(p)
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	folder := filepath.Dir(p)
+	_, secretErr := daily.LoadSecrets(folder)
+	send := func(ctx context.Context, m notify.Message) error {
+		if su.Notify == nil {
+			fmt.Fprintf(e.Out, "%s\n%s\n", m.Subject, strings.Join(m.Lines, "\n"))
+			return nil
+		}
+		return su.Notify.Send(ctx, m, daily.Getenv(folder, su, e.Getenv))
+	}
+	if *try {
+		if su.Notify == nil {
+			return check.ExitUsage, errors.New("the suite has no notify section")
+		}
+		if err := errors.Join(secretErr, send(ctx, daily.TryMessage)); err != nil {
+			return check.ExitInconclusive, err
+		}
+		return 0, nil
+	}
+	o := daily.Options{Folder: folder, Now: time.Now, Send: send}
+	// The names of tests can only be known once the files are read.
+	name := title(nil)
+	o.Title = func(id, n string) string { return name(id, n) }
+	if sc, err := scope.Load(su.Scope); err == nil {
+		o.Ends = sc.Expires.Time
+	}
+	o.Open = func() (*check.Runner, error) {
+		if secretErr != nil {
+			return nil, secretErr
+		}
+		r, err := e.load(p)
+		if err == nil {
+			name = title(r.Drills)
+		}
+		return r, err
+	}
+	rep, err := daily.Once(ctx, o)
+	if rep == nil {
+		return check.ExitInconclusive, err
+	}
+	if err := report.Text(e.Out, rep); err != nil {
+		return check.ExitInconclusive, err
+	}
+	code := rep.ExitCode()
+	if err != nil && code != check.ExitCleanup {
+		code = check.ExitInconclusive
+	}
+	return code, err
+}
+
+func (e Env) schedule(_ context.Context, args []string) (int, error) {
+	f := e.flags("schedule")
+	at := f.String("at", "", "plan the check for this time each day, for example 07:00")
+	off := f.Bool("off", false, "take the plan back")
+	keep := f.Bool("keep-secrets", false, "copy the passwords and keys of the suite from the environment into a file that only this account can read")
+	if err := f.Parse(args); err != nil {
+		return check.ExitUsage, nil
+	}
+	p, err := one(f.Args(), "suite file")
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	if p, err = filepath.Abs(p); err != nil {
+		return check.ExitUsage, err
+	}
+	// One account has one plan. That of another suite must not end by accident,
+	// because nobody would notice.
+	other := func() error {
+		if old, err := daily.Look(); err == nil && old.Suite != "" && !old.IsFor(p) {
+			return fmt.Errorf("another suite is checked every day: %s. To end that first: provefire schedule --off %s", old.Suite, old.Suite)
+		}
+		return nil
+	}
+	if *off || *at != "" {
+		if err := other(); err != nil {
+			return check.ExitUsage, err
+		}
+	}
+	if *off {
+		if err := daily.Off(); err != nil {
+			return check.ExitInconclusive, err
+		}
+		fmt.Fprintln(e.Out, "The daily check is not planned any more. The kept passwords and keys stay in secrets.json next to the suite until you delete it.")
+		return 0, nil
+	}
+	if *at != "" {
+		su, err := check.LoadSuite(p)
+		if err != nil {
+			return check.ExitUsage, err
+		}
+		kept, err := daily.LoadSecrets(filepath.Dir(p))
+		if err != nil {
+			return check.ExitUsage, err
+		}
+		for _, s := range su.Secrets() {
+			if v := e.Getenv(s.Name); *keep && v != "" {
+				kept[s.Name] = daily.Secret{Value: v, For: s.Address}
+			}
+			if kept.Get(s.Name, s.Address) == "" {
+				return check.ExitUsage, fmt.Errorf("the check could not run by itself, because the %s is not kept. Set %s and use --keep-secrets", s.Kind, s.Name)
+			}
+		}
+		if *keep {
+			if err := kept.Save(filepath.Dir(p)); err != nil {
+				return check.ExitInconclusive, err
+			}
+		}
+		switch err := daily.Set(e.Self, p, *at); {
+		case errors.Is(err, daily.ErrNoPlan):
+			return check.ExitInconclusive, fmt.Errorf("%w. With cron, use this line: %s", err, daily.CronLine(e.Self, p, *at))
+		case err != nil:
+			return check.ExitInconclusive, err
+		}
+		if err := daily.Planned(filepath.Dir(p), time.Now()); err != nil {
+			return check.ExitInconclusive, err
+		}
+	}
+	plan, err := daily.Look()
+	if err != nil {
+		return check.ExitInconclusive, err
+	}
+	if err := other(); err != nil {
+		return check.ExitGaps, err
+	}
+	if !plan.On {
+		fmt.Fprintln(e.Out, strings.TrimSpace("No daily check is planned. "+plan.Note))
+		return check.ExitGaps, nil
+	}
+	fmt.Fprintf(e.Out, "Every day at %s: %s\n", plan.At, report.Clean(plan.Suite))
+	if plan.Note != "" {
+		fmt.Fprintln(e.Out, plan.Note)
+	}
+	return 0, nil
+}
+
 func (e Env) diff(_ context.Context, args []string) (int, error) {
 	if len(args) != 2 {
 		return check.ExitUsage, errors.New("diff needs two JSON reports")
@@ -463,13 +668,13 @@ func (e Env) cleanup(context.Context, []string) (int, error) {
 func (e Env) agent(ctx context.Context, args []string) (int, error) {
 	f := e.flags("agent")
 	o := agent.Options{Version: e.Version, Root: e.Root, Builtin: e.Builtin}
-	f.StringVar(&o.HostLog, "host-log", "", "log of this machine that may be searched for tokens, for example /var/log/audit/audit.log")
+	f.StringVar(&o.HostLog, "host-log", "", "log of this machine that may be searched for tokens, for example /var/log/audit/audit.log, or on Windows Microsoft-Windows-Sysmon/Operational")
 	f.BoolVar(&o.AllowCustom, "allow-custom", false, "accept drills that are not part of ProveFire")
 	if err := f.Parse(args); err != nil {
 		return check.ExitUsage, nil
 	}
 	if o.HostLog != "" {
-		if _, err := os.Stat(o.HostLog); errors.Is(err, fs.ErrNotExist) {
+		if err := agent.CheckHostLog(o.HostLog); err != nil {
 			return check.ExitUsage, err
 		}
 	}
@@ -486,7 +691,7 @@ func (e Env) ui(ctx context.Context, args []string) (int, error) {
 	if err := f.Parse(args); err != nil {
 		return check.ExitUsage, nil
 	}
-	o := ui.Options{Version: e.Version, Self: []string{e.Self, "agent"}, Getenv: e.Getenv, Local: runtime.GOOS == "linux", Out: e.Out, Port: *port, Open: ui.OpenBrowser}
+	o := ui.Options{Version: e.Version, Self: []string{e.Self, "agent"}, Getenv: e.Getenv, Local: runtime.GOOS == "linux" || runtime.GOOS == "windows", Out: e.Out, Port: *port, Open: ui.OpenBrowser}
 	if *quiet {
 		o.Open = nil
 	}

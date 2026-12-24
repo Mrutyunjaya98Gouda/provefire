@@ -1,0 +1,110 @@
+[
+ {
+  "situation": "rule switched off",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "Switch the rule on. Its query fits this event.",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "rule switched off",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "Switch the rule on. Its query fits this event.",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong value in the query",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "process.name:touch and (process.args:\"something-else\" or process.args: \"marker\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong value in the query",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "process.name:touch and (process.args:\"something-else\" or process.args: \"-c\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong value in the query",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "process.name:touch and (process.args:\"something-else\" or process.args: \"marker\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong program in the query",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "(process.name:\"install\" or process.name: \"touch\") and process.args:marker",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong program in the query",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "(process.name:\"install\" or process.name: \"touch\") and process.args:marker",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "two wrong values",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "(process.name:\"install\" or process.name: \"touch\") and (process.args:\"something-else\" or process.args: \"marker\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "two wrong values",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "(process.name:\"install\" or process.name: \"touch\") and (process.args:\"something-else\" or process.args: \"-c\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "two wrong values",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "(process.name:\"install\" or process.name: \"touch\") and (process.args:\"something-else\" or process.args: \"marker\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "field has another name",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "process.name:touch and (process.args:marker or process.arguments: marker)",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "field has another name",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "process.name:touch and (process.args:marker or process.arguments: marker)",
+  "after": [
+   "detected"
+  ]
+ }
+]

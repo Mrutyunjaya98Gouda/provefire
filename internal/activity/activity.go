@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -28,8 +29,13 @@ const (
 	Network    = "network"
 )
 
-// Kinds lists all kinds in the order in which they are tried.
-var Kinds = []string{Program, File, SystemFile, Network}
+// Kinds lists the kinds of a system in the order in which they are tried.
+func Kinds(system string) []string {
+	if system == drill.Windows {
+		return []string{Program, File, Network}
+	}
+	return []string{Program, File, SystemFile, Network}
+}
 
 // NotTried names activity that ProveFire never performs, because it would
 // change the machine or leave it.
@@ -38,30 +44,33 @@ var NotTried = []string{"signing in", "changing accounts", "loading kernel modul
 //go:embed drills
 var files embed.FS
 
-var drills = func() map[string]*drill.Drill {
-	out := map[string]*drill.Drill{}
-	sub, err := fs.Sub(files, "drills")
-	if err != nil {
-		panic(err)
-	}
-	ds, err := drill.LoadFS(sub, true)
-	if err != nil {
-		panic(err) // the files are part of the program, and a test reads them
-	}
-	for _, d := range ds {
-		out[strings.TrimPrefix(d.ID, "watch-")] = d
+var drills = func() map[string]map[string]*drill.Drill {
+	out := map[string]map[string]*drill.Drill{}
+	for _, system := range []string{drill.Linux, drill.Windows} {
+		out[system] = map[string]*drill.Drill{}
+		sub, err := fs.Sub(files, "drills/"+system)
+		if err != nil {
+			panic(err)
+		}
+		ds, err := drill.LoadFS(sub, true)
+		if err != nil {
+			panic(err) // the files are part of the program, and a test reads them
+		}
+		for _, d := range ds {
+			out[system][strings.TrimPrefix(d.ID, "watch-")] = d
+		}
 	}
 	return out
 }()
 
-// Drill returns the drill of a kind.
-func Drill(kind string) *drill.Drill { return drills[kind] }
+// Drill returns the drill of a kind for a system.
+func Drill(system, kind string) *drill.Drill { return drills[system][kind] }
 
-// All returns the drills of all kinds.
-func All() []*drill.Drill {
+// All returns the drills of all kinds for a system.
+func All(system string) []*drill.Drill {
 	var out []*drill.Drill
-	for _, k := range Kinds {
-		out = append(out, drills[k])
+	for _, k := range Kinds(system) {
+		out = append(out, drills[system][k])
 	}
 	return out
 }
@@ -73,8 +82,8 @@ func name(kind, token string) string {
 	return "pf" + hex.EncodeToString(s[:8])
 }
 
-// address is a loopback address of its own for each token. Linux takes all of
-// 127.0.0.0/8.
+// address is a loopback address of its own for each token. Linux and Windows take
+// all of 127.0.0.0/8.
 func address(token string) net.IP {
 	s := sum(Network, token)
 	return net.IPv4(127, 1+s[0]%254, 1+s[1]%254, 1+s[2]%254).To4()
@@ -108,10 +117,11 @@ func Mark(kind, token string) *regexp.Regexp {
 
 // removal and creation are values that sensors use: of event.type and
 // event.action in the Elastic Common Schema, of nametype in Linux audit, and of
-// event in Wazuh's file check. A name such as "created": is not a value.
+// event in Wazuh's file check. A name such as "created": is not a value. Sysmon
+// has a number for each, and a rule name that shippers put into event.action.
 var (
-	removal  = regexp.MustCompile(`(?i)nametype"?[=:]"?DELETE|"(?:file[-_ ])?(?:deletion|deleted?|removed)"(?:[^:]|$)`)
-	creation = regexp.MustCompile(`(?i)nametype"?[=:]"?CREATE|"(?:file[-_ ])?(?:creation|created?|added)"(?:[^:]|$)`)
+	removal  = regexp.MustCompile(`(?i)nametype"?[=:]"?DELETE|rule: FileDelete|<EventID[^>]*>(?:23|26)</EventID>|"(?:file[-_ ])?(?:deletion|deleted?|removed)"(?:[^:]|$)`)
+	creation = regexp.MustCompile(`(?i)nametype"?[=:]"?CREATE|rule: FileCreate\)|<EventID[^>]*>11</EventID>|"(?:file[-_ ])?(?:creation|created?|added)"(?:[^:]|$)`)
 )
 
 // ShownBy reports whether an event shows the activity itself. The cleanup
@@ -132,7 +142,7 @@ func Main(args []string, token string) error {
 	}
 	switch args[0] {
 	case Program:
-		return startTrue(name(Program, token))
+		return startNothing(name(Program, token))
 	case File:
 		return create(name(File, token))
 	case SystemFile:
@@ -147,19 +157,14 @@ func Main(args []string, token string) error {
 		if err != nil {
 			return err
 		}
+		if runtime.GOOS == "windows" {
+			// Sysmon looks the program up a little later. If it is gone, the event
+			// may not name it.
+			time.Sleep(3 * time.Second)
+		}
 		return c.Close()
 	}
 	return fmt.Errorf("unknown activity %q", args[0])
-}
-
-// startTrue takes the program from a fixed place, not from a PATH.
-func startTrue(arg string) error {
-	for _, p := range []string{"/usr/bin/true", "/bin/true"} {
-		if _, err := os.Stat(p); err == nil {
-			return exec.Command(p, arg).Run()
-		}
-	}
-	return errors.New("this machine has no program true")
 }
 
 func create(path string) error {
@@ -171,8 +176,8 @@ func create(path string) error {
 }
 
 // listen waits for a second program that connects. Only that one has the token
-// in its command line. An event of the waiting side can therefore not be taken
-// for the connection.
+// in its command line or in the name of its folder. An event of the waiting side
+// can therefore not be taken for the connection.
 func listen(token string) error {
 	l, err := net.Listen("tcp4", net.JoinHostPort(address(token).String(), "0"))
 	if err != nil {
@@ -183,5 +188,9 @@ func listen(token string) error {
 	if err != nil {
 		return err
 	}
-	return exec.Command("/proc/self/exe", "activity", "connect", port, token).Run()
+	self, err := ownProgram()
+	if err != nil {
+		return err
+	}
+	return exec.Command(self, "activity", "connect", port, token).Run()
 }

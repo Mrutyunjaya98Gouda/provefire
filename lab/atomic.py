@@ -28,6 +28,23 @@ QUERIES = {
     "7c86c55c": 'process.args:"/etc/login.defs"',
     "837d609b": "process.name:locale",
     "bf23c7dc": 'process.args:"/etc/shells"',
+    "3a53734a": "process.name:uname",
+    "fcbdd43f": "process.name:env",
+    "361fe49d": "process.name:findmnt",
+    "d2791d72": "process.name:netstat",
+    "07ce871a": "process.name:localectl",
+    "8f2a5d2b": 'process.name:ls and process.args:"/etc/init.d"',
+    "13c0fef5": "process.name:find and process.args:*drivers*",
+    "085fe567": 'process.args:"/etc/pam.d/common-password"',
+    "3fb46e17": 'process.name:find and process.args:"-2000"',
+    "8e36da01": 'process.name:find and process.args:"-4000"',
+    "d87d3b94": "process.name:grep and process.args:pass",
+    "b1251c35": 'process.name:cat and process.args:"/dev/null"',
+    "47966a1d": "process.name:truncate",
+    "b04ed73c": "process.name:seq",
+    "4eafdb45": "process.name:whoami",
+    "5bec4cc8": 'process.name:base64 and process.args:"-d"',
+    "53b03a54": "process.name:hostname",
 }
 SUITE = """schema: 1
 scope: {scope}

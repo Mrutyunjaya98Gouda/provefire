@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,6 +58,8 @@ type Result struct {
 	// Programs lists what the machine's own log saw starting. A program that is
 	// not installed is missing here, although the shell around it ran.
 	Programs []string `json:"programs,omitempty"`
+	// Fixes are changes of the rule that would help. None has been made.
+	Fixes []siem.Fix `json:"fixes,omitempty"`
 }
 
 // Status is the answer in one word.
@@ -154,15 +157,35 @@ func (r *Runner) approval() string {
 }
 
 // CheckDrills reports the first drill of the suite that is missing or not
-// approved.
+// approved, or does not fit the system of a target.
 func (r *Runner) CheckDrills() error {
+	used := map[string]bool{}
 	for _, c := range r.Suite.Checks {
 		i := slices.IndexFunc(r.Drills, func(d *drill.Drill) bool { return d.ID == c.Drill })
 		if i < 0 {
 			return fmt.Errorf("there is no drill %q", c.Drill)
 		}
-		if err := r.Scope.AllowDrill(r.Drills[i]); err != nil {
+		d := r.Drills[i]
+		if err := r.Scope.AllowDrill(d); err != nil {
 			return err
+		}
+		fits := false
+		for _, t := range r.Suite.Targets {
+			if !c.Applies(t, d) {
+				continue
+			}
+			if t.OS() != d.System() {
+				return fmt.Errorf("the drill %q is for %s, but the target %q has %s", d.ID, d.System(), t.Name, t.OS())
+			}
+			used[t.Name], fits = true, true
+		}
+		if !fits {
+			return fmt.Errorf("the drill %q is for %s, and no target has that system", d.ID, d.System())
+		}
+	}
+	for _, t := range r.Suite.Targets {
+		if !used[t.Name] {
+			return fmt.Errorf("no check is for the target %q, so it would not be tested", t.Name)
 		}
 	}
 	return nil
@@ -177,7 +200,7 @@ func (r *Runner) Reach(ctx context.Context, t Target) error {
 		return err
 	}
 	defer s.close()
-	return r.admit(s)
+	return r.admit(t, s)
 }
 
 // Probe asks an agent which machine it is on and which sensors run there, and
@@ -213,7 +236,10 @@ func (r *Runner) command(t Target, custom bool) []string {
 }
 
 // admit checks that a machine may be tested and is clean.
-func (r *Runner) admit(s *session) error {
+func (r *Runner) admit(t Target, s *session) error {
+	if (s.hello.OS == drill.Windows) != (t.OS() == drill.Windows) {
+		return fmt.Errorf("the suite says that this machine has %s, but it has %s", t.OS(), s.hello.OS)
+	}
 	if err := r.Scope.AllowHost(s.hello.Hostname, s.hello.MachineID, time.Now()); err != nil {
 		return err
 	}
@@ -235,10 +261,10 @@ func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Dr
 	h := Host{Target: t.Name}
 	var as []*attempt
 	for _, c := range r.Suite.Checks {
-		if len(c.Targets) > 0 && !slices.Contains(c.Targets, t.Name) {
+		d := byID[c.Drill]
+		if !c.Applies(t, d) {
 			continue
 		}
-		d := byID[c.Drill]
 		for i, v := range slices.Concat(d.Attack, d.Lookalike) {
 			as = append(as, &attempt{token: newToken(), source: d, Result: Result{
 				Target: t.Name, Drill: d.ID, Name: d.Name, Techniques: d.Techniques, Variant: v.ID,
@@ -265,7 +291,7 @@ func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Dr
 	if s.ahead.Abs() > time.Second {
 		h.ClockAhead = s.ahead.Round(time.Second).String()
 	}
-	if err := r.admit(s); err != nil {
+	if err := r.admit(t, s); err != nil {
 		return fail(s, err)
 	}
 	for i, a := range as {
@@ -355,6 +381,67 @@ func (r *Runner) watch(ctx context.Context, all []*attempt, s *session) {
 		}
 	}
 	r.judgeLookalikes(as)
+	r.suggest(ctx, as, rules)
+}
+
+// suggestTime limits the search for a fix of one missed test.
+const suggestTime = 2 * time.Minute
+
+// suggest looks for a change of the rule after each miss that is its fault.
+func (r *Runner) suggest(ctx context.Context, as []*attempt, rules map[string]*siem.Rule) {
+	for _, a := range as {
+		rule := rules[a.Rule]
+		if a.Status != StatusMissed || a.Lookalike || rule == nil {
+			continue
+		}
+		switch a.Diagnosis.Cause {
+		case OnTime:
+			if f, ok := lookback(a, rule); ok {
+				a.Fixes = []siem.Fix{f}
+			}
+			continue
+		case Parsed, RuleReady, Matched:
+		default:
+			continue
+		}
+		fixer, ok := r.SIEM.(siem.Fixer)
+		if !ok {
+			continue
+		}
+		var others []siem.Named
+		for _, b := range as {
+			if b.Lookalike && b.Drill == a.Drill && b.ran() {
+				others = append(others, siem.Named{Name: b.Variant, Attempt: b.forRule()})
+			}
+		}
+		ctx, cancel := context.WithTimeout(ctx, suggestTime)
+		fixes, err := fixer.Fix(ctx, rule, a.forRule(), others)
+		cancel()
+		a.Fixes = fixes
+		if err != nil {
+			r.Log("%s: no change of the rule could be worked out for %s: %v", a.Target, a.Drill, err)
+		}
+	}
+}
+
+func (a *attempt) forRule() siem.Attempt {
+	return siem.Attempt{Token: a.token, Started: a.Attempt.Started, Events: a.events, HostLog: a.log}
+}
+
+// lookback proposes a longer look back for a rule that events reach too late.
+func lookback(a *attempt, rule *siem.Rule) (siem.Fix, bool) {
+	var late time.Duration
+	for _, e := range a.events {
+		if l, ok := e.Late(); ok {
+			late = max(late, l)
+		}
+	}
+	if rule.Lookback == 0 || late <= rule.Lookback {
+		return siem.Fix{}, false
+	}
+	minutes := func(d time.Duration) string { return fmt.Sprintf("now-%dm", int(math.Ceil(d.Minutes()))) }
+	return siem.Fix{Title: "Let the rule look back further, because the events arrive late.", Before: "from: " + minutes(rule.Lookback), After: "from: " + minutes(late+rule.Lookback),
+		Note: "This is calculated from the delay of this one test. It is better to find out why the events are late"}, true
 }
 
 func ranFinding(r *agent.Result) Finding {
@@ -364,13 +451,19 @@ func ranFinding(r *agent.Result) Finding {
 	return Finding{State: OK}
 }
 
-var auditExe = regexp.MustCompile(`type=SYSCALL .*\bexe="([^"]+)"`)
+// The program in an event of Linux audit, and in Sysmon's event 1.
+var (
+	auditExe  = regexp.MustCompile(`type=SYSCALL .*\bexe="([^"]+)"`)
+	sysmonExe = regexp.MustCompile(`<EventID>1</EventID>.*<Data Name='Image'>([^<]+)</Data>`)
+)
 
 func programs(log []string) []string {
 	var out []string
 	for _, l := range log {
-		if m := auditExe.FindStringSubmatch(l); m != nil && !slices.Contains(out, m[1]) {
-			out = append(out, m[1])
+		for _, re := range []*regexp.Regexp{auditExe, sysmonExe} {
+			if m := re.FindStringSubmatch(l); m != nil && !slices.Contains(out, m[1]) {
+				out = append(out, m[1])
+			}
 		}
 	}
 	return out
@@ -400,14 +493,14 @@ func (r *Runner) poll(ctx context.Context, as []*attempt, rules map[string]*siem
 		waiting := false
 		var got map[string][]siem.Alert
 		got, err = r.SIEM.Alerts(ctx, tokens)
-		if err == nil {
-			for _, a := range as {
-				// A log can be rotated during the wait. What was seen stays seen.
-				if len(got[a.token]) >= len(a.alerts) {
-					a.alerts = got[a.token]
-				}
+		for _, a := range as {
+			// A log can be rotated during the wait. What was seen stays seen, also
+			// if another alert could not be read.
+			if len(got[a.token]) >= len(a.alerts) {
+				a.alerts = got[a.token]
 			}
-		} else {
+		}
+		if err != nil {
 			r.Log("alerts could not be read, trying again: %v", err)
 		}
 		if r.Suite.Delivery != nil {
@@ -525,7 +618,7 @@ func onTime(a *attempt, rule *siem.Rule, ahead time.Duration) Finding {
 
 // match asks the SIEM whether the rule would fire for the event.
 func (r *Runner) match(ctx context.Context, a *attempt, rule *siem.Rule) {
-	m, err := r.SIEM.Match(ctx, rule, siem.Attempt{Token: a.token, Started: a.Attempt.Started, Events: a.events, HostLog: a.log})
+	m, err := r.SIEM.Match(ctx, rule, a.forRule())
 	switch {
 	case err != nil:
 		a.Chain[Matched] = Finding{Unknown, err.Error()}

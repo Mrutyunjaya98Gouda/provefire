@@ -1,0 +1,15 @@
+schema: 1
+scope: scope.yaml
+drills: [placeholder]
+targets:
+  - {name: this-machine, host_log: /var/log/audit/audit.log}
+siem:
+  splunk:
+    url: https://127.0.0.1:8089
+    events_index: main
+    user: admin
+    password_env: SPLUNK_PASSWORD
+    tls: {pin_sha256: "@PIN@"}
+wait: 40s
+checks:
+  - {drill: placeholder-marker, rule: "PF ok"}

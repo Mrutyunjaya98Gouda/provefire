@@ -12,6 +12,7 @@ import (
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/activity"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
 )
 
@@ -50,6 +51,7 @@ const (
 // Watched is one machine.
 type Watched struct {
 	Target   string         `json:"target"`
+	System   string         `json:"system,omitempty"`
 	Hostname string         `json:"hostname,omitempty"`
 	State    WatchState     `json:"state"`
 	Detail   string         `json:"detail"`
@@ -112,9 +114,9 @@ func (r *Runner) Watch(ctx context.Context) (*WatchReport, error) {
 }
 
 func (r *Runner) watchTarget(ctx context.Context, t Target) Watched {
-	w := Watched{Target: t.Name, named: len(t.Sensors) > 0}
-	for _, k := range activity.Kinds {
-		d := activity.Drill(k)
+	w := Watched{Target: t.Name, System: t.OS(), named: len(t.Sensors) > 0}
+	for _, k := range activity.Kinds(w.System) {
+		d := activity.Drill(w.System, k)
 		w.Kinds = append(w.Kinds, Kind{Kind: k, Drill: d.ID, Name: d.Name, State: KindUnknown, Detail: "it was not tried", token: newToken()})
 	}
 	r.notify(t.Name, StageConnect, "")
@@ -123,7 +125,7 @@ func (r *Runner) watchTarget(ctx context.Context, t Target) Watched {
 	if err == nil {
 		defer s.close()
 		w.Hostname = s.hello.Hostname
-		err = r.admit(s)
+		err = r.admit(t, s)
 	}
 	if err != nil {
 		w.State, w.Detail, w.Error = Unclear, "nothing was tried: "+err.Error(), err.Error()
@@ -165,14 +167,14 @@ func lookAtSensors(ctx context.Context, s *session, expected []string) *agent.Se
 func (r *Runner) try(ctx context.Context, s *session, w *Watched) {
 	for i := range w.Kinds {
 		k := &w.Kinds[i]
-		d := activity.Drill(k.Kind)
+		d := activity.Drill(w.System, k.Kind)
 		if err := r.Scope.AllowDrill(d); err != nil {
 			k.set(NotPermitted, "the permission does not cover it: "+err.Error())
 			continue
 		}
 		r.Log("%s: %s", w.Target, d.Name)
 		r.notify(w.Target, StageTest, d.ID)
-		r.attempt(ctx, s, k)
+		r.attempt(ctx, s, k, d)
 		if ctx.Err() != nil || k.Attempt != nil && !k.Attempt.Cleanup.OK {
 			return // do not add more to a machine that could not be cleaned
 		}
@@ -180,8 +182,7 @@ func (r *Runner) try(ctx context.Context, s *session, w *Watched) {
 }
 
 // attempt performs one kind of activity.
-func (r *Runner) attempt(ctx context.Context, s *session, k *Kind) {
-	d := activity.Drill(k.Kind)
+func (r *Runner) attempt(ctx context.Context, s *session, k *Kind, d *drill.Drill) {
 	a, err := s.ask(ctx, agent.DefaultTimeout, agent.Request{Step: &agent.Step{Token: k.token, Drill: d.ID, Variant: d.Attack[0].ID, Digest: d.Digest}})
 	switch {
 	case err != nil:

@@ -134,3 +134,18 @@ func TestRotatedLogDoesNotHideAnAlert(t *testing.T) {
 		t.Errorf("%v, %d looks, %+v", err, s.looks, a.alerts)
 	}
 }
+
+// partial can read this alert, but not another one.
+type partial struct{ fixed }
+
+func (partial) Alerts(context.Context, []string) (map[string][]siem.Alert, error) {
+	return map[string][]siem.Alert{"t": {{RuleID: "1"}}}, errors.New("the results of another alert are gone")
+}
+
+func TestOneUnreadableAlertDoesNotHideAnother(t *testing.T) {
+	a := &attempt{token: "t", Result: Result{Rule: "1"}}
+	r := &Runner{Suite: &Suite{Wait: 5 * 1e6}, SIEM: partial{}, Poll: time.Millisecond, Log: func(string, ...any) {}}
+	if _, _, err := r.poll(t.Context(), []*attempt{a}, nil); err == nil || len(a.alerts) != 1 {
+		t.Errorf("%v %+v", err, a.alerts)
+	}
+}

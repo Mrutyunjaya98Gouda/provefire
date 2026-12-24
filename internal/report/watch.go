@@ -9,6 +9,7 @@ import (
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 )
 
 // WatchJSON writes a report about blind spots for programs.
@@ -43,6 +44,9 @@ func WatchText(w io.Writer, rep *check.WatchReport) error {
 		}
 		if m.After.Incomplete != "" {
 			fmt.Fprintf(&b, "  the list of sensors is not complete: %s\n", Clean(m.After.Incomplete))
+		}
+		if m.System == drill.Windows {
+			continue // it has no such recording
 		}
 		if a := m.After.Audit; a.Error != "" {
 			fmt.Fprintf(&b, "  recording in the kernel: not known, %s\n", Clean(a.Error))
