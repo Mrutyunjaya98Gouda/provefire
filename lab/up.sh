@@ -57,4 +57,23 @@ docker exec -i pf-wazuh sh -c 'cat > /var/ossec/etc/rules/local_rules.xml' <<'XM
 </group>
 XML
 docker exec pf-wazuh /var/ossec/bin/wazuh-control restart >/dev/null 2>&1
+
+# Ready means that a harmless event really comes out at the other end of both.
+wait_for() {
+  local what=$1; shift
+  for _ in $(seq 90); do
+    touch /tmp/pf-lab-ready
+    if "$@" >/dev/null 2>&1; then return; fi
+    sleep 2
+  done
+  echo "$what did not become ready" >&2
+  exit 1
+}
+wazuh_api() { curl -fsSk -u wazuh:wazuh -X POST https://127.0.0.1:55000/security/user/authenticate; }
+wazuh_alert() { docker exec pf-wazuh grep -q pf-lab-ready /var/ossec/logs/alerts/alerts.json; }
+elastic_event() { curl -fsS -u "elastic:$pass" "http://127.0.0.1:9200/auditbeat-*/_count?q=process.args:%22/tmp/pf-lab-ready%22" | grep -q '"count":[1-9]'; }
+wait_for "The Wazuh API" wazuh_api
+wait_for "Wazuh" wazuh_alert
+wait_for "Auditbeat" elastic_event
+rm -f /tmp/pf-lab-ready
 echo ready
