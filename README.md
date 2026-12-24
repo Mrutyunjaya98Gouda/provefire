@@ -26,8 +26,6 @@ flowchart LR
 provefire ui
 ```
 
-(New in 0.2.0, which is not released yet. Until then, build it from the source.)
-
 This opens ProveFire in your browser, for people who do not use a command line. A helper connects Elastic or Wazuh, adds the machines and records the permission. Then you read and approve each test, start a check with one button, and read in plain words which alarms work, where the others got lost, and what to ask your IT team. The pages come from your own computer, and only the browser tab that ProveFire opened can use them. It uses the same files as the command line, and the same rules: no permission or no approval, no test. The person in front of the browser can use Windows, macOS or Linux. The tested machines run Linux.
 
 ## How it finds the broken step
@@ -70,11 +68,19 @@ A step that could not be checked is shown as unknown. If the SIEM does not answe
 For Linux on x86-64 (use `arm64` in the name for ARM):
 
 ```sh
-base=https://github.com/Mrutyunjaya98Gouda/provefire/releases/download/v0.1.0
-curl -fLO "$base/provefire-0.1.0-linux-amd64" -O "$base/SHA256SUMS"
+base=https://github.com/Mrutyunjaya98Gouda/provefire/releases/download/v0.2.0
+curl -fLO "$base/provefire-0.2.0-linux-amd64" -O "$base/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
-sudo install -m 755 provefire-0.1.0-linux-amd64 /usr/local/bin/provefire
+sudo install -m 755 provefire-0.2.0-linux-amd64 /usr/local/bin/provefire
 provefire version
+```
+
+The person in front of the browser can also use the file for Windows (`provefire-0.2.0-windows-amd64.exe`) or for a Mac with an Apple chip (`provefire-0.2.0-darwin-arm64`). These two are not signed, so the system warns before the first start.
+
+Each file has a provenance record: it was built by this repository's workflow, from this source. To check it, with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify provefire-0.2.0-linux-amd64 --repo Mrutyunjaya98Gouda/provefire
 ```
 
 ## Try it

@@ -106,6 +106,7 @@ This writes one drill file for each GUID and runs nothing. Read the command in t
 
 `provefire ui [--port N] [--no-browser] [SUITE]`. Without a name, the suite is `provefire/suite.yaml` in your settings folder (`~/.config` on Linux, `~/Library/Application Support` on macOS, `%AppData%` on Windows). Next to it are `scope.yaml`, the folder `drills`, and `results` with one JSON report for each run, which `provefire diff` reads too. Before the setup replaces a file, it keeps the old one as `*.TIMESTAMP.old`.
 
+- If no browser opens, or it says that it may not read the file, copy the address from the window into it. This can happen with a browser that is installed as a snap, such as Firefox on Ubuntu.
 - A machine is reached with `ssh`, with a key that needs no password. ProveFire must be installed there. Sign in once by hand, so that the machine's fingerprint is known.
 - To see whether a machine noted a test, its account must be able to read the activity log. On Debian and Ubuntu, `/var/log/audit/audit.log` belongs to the group `adm`. Without that, the step is shown as "not known".
 - "Get the basic tests" downloads 12 tests of Atomic Red Team at one fixed version from GitHub, and keeps only files with the known SHA-256. None is approved by that.

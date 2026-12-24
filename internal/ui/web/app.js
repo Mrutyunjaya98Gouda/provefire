@@ -177,7 +177,7 @@ function evidence(r) {
   if ((d.also || []).length) parts.push("Also not right: " + d.also.map((s) => STEPS[s].toLowerCase() + (seen(s) ? " (" + seen(s) + ")" : "")).join(", "));
   if (["matched", "parsed"].includes(d.cause) && (r.programs || []).length) parts.push("Programs that really started: " + r.programs.join(", "));
   if (r.known_gap) parts.push("Accepted for now: " + r.known_gap);
-  return parts.filter(Boolean).map(cap).join(". ");
+  return parts.filter(Boolean).map((x) => cap(x).replace(/\.$/, "")).join(". ");
 }
 const isAttack = (r) => !r.lookalike;
 const good = (r) => r.status === "detected" || r.status === "quiet";
@@ -263,6 +263,8 @@ function message(r, rep) {
 let S = null;          // the state that the program reported
 const reports = new Map();    // finished runs never change
 const report = async (name) => {
+  // A name from the address must not become another path.
+  if (!/^[\w-]+$/.test(name)) throw new Error("There is no such result.");
   const r = reports.get(name) || await api("GET", "runs/" + encodeURIComponent(name));
   reports.set(name, r);
   // An empty list can also arrive as null.
@@ -487,16 +489,19 @@ function chooseRule(t) {
   if (S.system.kind === "files") { box.append(h("p", null, t.rule ? "Chosen: " : "None. ", h("strong", null, t.rule), " This alarm system has no list of rules, so the rule is written in the suite file.")); return wrap; }
   if (S.system.needs_secret && !S.system.has_secret) { box.append(secretForm()); return wrap; }
   const search = h("input", { id: "rules", type: "search", autocomplete: "off" }), found = h("ul.list", null), info = h("p.muted", { role: "status" });
+  let asked = 0;
   const look = async () => {
+    const mine = ++asked; // an older question can be answered later
     info.textContent = "Looking in " + systemName();
     try {
       const { rules } = await api("POST", "rules", { test: t.id, search: search.value });
+      if (mine !== asked) return;
       info.textContent = search.value ? n(rules.length, "rule") + " found" : rules.length ? "These rules say that they watch for this kind of activity." : "No rule says that it watches for this. Search by name, or ask your IT team for the rule.";
       found.replaceChildren(...rules.map((r) => {
         const b = busy(t.rule === r.ref ? "Chosen" : "Choose", t.rule === r.ref ? "" : ".quiet", async () => { await api("POST", "rule", { test: t.id, rule: r.ref }); await load(); say("Alarm chosen"); await show(); });
         return h("li.item", null, h("div", null, h("b", null, r.name || r.ref), h(".muted", null, h("code", null, r.ref)), b[1]), !r.enabled && h("span.badge.stop-it", null, "Switched off"), b[0]);
       }));
-    } catch (e) { info.textContent = e.message; }
+    } catch (e) { if (mine === asked) info.textContent = e.message; }
   };
   const f = h("form", null, h(".f", null, h("label", { for: "rules" }, "Search for a rule"), search), h(".row", null, h("button.quiet", null, "Search")));
   f.addEventListener("submit", (e) => { e.preventDefault(); look(); });

@@ -329,3 +329,23 @@ func TestTabTellsNothingToAnImpostor(t *testing.T) {
 		t.Errorf("the impostor got\n%s", all)
 	}
 }
+
+// The first list of rules comes by itself. If it is slow, it must not replace
+// the answer to a search, or the person chooses from the wrong list.
+func TestSlowListDoesNotReplaceTheSearch(t *testing.T) {
+	c := browser(t)
+	s, _ := ready(t)
+	_, _ = s.post("approve", approveIn{"a", s.test("a").SHA256}, nil)
+	p := c.open(s.base + "/#t=" + s.secret)
+	p.wait("document.querySelector('h1')")
+	p.eval(`(()=>{const f=window.fetch;window.fetch=async(u,o)=>{if(o.body&&JSON.parse(o.body).search==="")await new Promise((r)=>setTimeout(r,900));return f(u,o)}})()`)
+	p.eval("location.hash='#/test/a'")
+	p.wait("document.getElementById('rules')")
+	p.eval("document.getElementById('rules').value='oth'")
+	p.click("Search")
+	p.wait("document.body.innerText.includes('1 rule found')")
+	time.Sleep(1200 * time.Millisecond)
+	if got := p.eval("document.querySelector('main').innerText"); !strings.Contains(got, "1 rule found") || strings.Contains(got, "Accounts") {
+		t.Error(got)
+	}
+}
