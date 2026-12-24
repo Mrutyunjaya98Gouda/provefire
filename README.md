@@ -20,6 +20,16 @@ flowchart LR
   P --> R[Report with the broken step]
 ```
 
+## In the browser
+
+```sh
+provefire ui
+```
+
+(New in 0.2.0, which is not released yet. Until then, build it from the source.)
+
+This opens ProveFire in your browser, for people who do not use a command line. A helper connects Elastic or Wazuh, adds the machines and records the permission. Then you read and approve each test, start a check with one button, and read in plain words which alarms work, where the others got lost, and what to ask your IT team. The pages come from your own computer, and only the browser tab that ProveFire opened can use them. It uses the same files as the command line, and the same rules: no permission or no approval, no test. The person in front of the browser can use Windows, macOS or Linux. The tested machines run Linux.
+
 ## How it finds the broken step
 
 Each attempt runs in a folder whose name is a random token. The command itself is not changed, and the token still ends up in the event and in the alert. ProveFire follows it:
@@ -50,6 +60,8 @@ A step that could not be checked is shown as unknown. If the SIEM does not answe
 "Narrowed down" means that the broken step was listed as unchecked, but not named as the cause. It happens with Wazuh when it keeps no copy of all events. The situations include one where nothing is broken, and ones where the right answer is "inconclusive". The author of the program also chose the faults, so this shows that it works as designed, not how it does in your network. All answers: [`results-elastic.json`](lab/results-elastic.json), [`results-wazuh.json`](lab/results-wazuh.json).
 
 **Real tests.** 12 tests from Atomic Red Team ran on one cloud machine as the user `nobody` ([results](lab/results-atomic.json), [script](lab/atomic.py)). In the first run Elastic raised 9 of 12 alerts. ProveFire's report led to the reasons for the other three: a program that two tests need was not installed, and one lab rule expected `ss` where the test fell back to `lsof`. After installing the program and correcting the rule, 12 of 12 alerts came. The Elastic rules were written for this lab, and the Wazuh rule reports every recorded command, so this does not say how good any vendor's rules are.
+
+**The interface.** It was used from the setup to the result with the real Elastic and the real Wazuh of the lab, with the same 12 tests. A program that one lab rule expects was missing on that machine. ProveFire showed one alarm that did not go off with Elastic, and one test without a clear answer with both, each with its reason. No person outside the project has tried it yet.
 
 `lab/ssh.sh` runs a target over SSH and breaks the connection in the middle. The command stops and nothing is left.
 
@@ -93,7 +105,7 @@ Exit codes: 0 as expected, 1 missed alerts or false alarms, 2 wrong use, 3 witho
 ## What it does not do
 
 - It has no attacks of its own. From Atomic Red Team it only takes Linux tests that need no root, no preparation and no cleanup.
-- It tests Linux machines only.
+- It tests Linux machines only. Windows and macOS can only start the checks.
 - It does not read Splunk, Microsoft Sentinel or OpenSearch. Falco and others work only as a file of JSON lines, and that was tested with a made-up file.
 - It cannot trace rules that count or combine events (threshold, EQL sequences, ES|QL). It says so instead of guessing.
 - It tests machines one after the other.

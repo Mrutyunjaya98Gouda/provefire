@@ -51,6 +51,7 @@ type run struct {
 	stopping    bool
 	targets     []string
 	now         check.Progress
+	since       time.Time // when this stage began
 	done, total int
 }
 
@@ -566,6 +567,9 @@ func (a *app) start(_ context.Context, in startIn) (any, error) {
 			if now.now.Stage != "" {
 				now.done++
 			}
+			if p.Stage != now.now.Stage {
+				now.since = a.now()
+			}
 			now.now = p
 		}}
 	a.run, a.lastError = now, ""
@@ -611,6 +615,7 @@ type progressJSON struct {
 	Done     int            `json:"done"`
 	Total    int            `json:"total"`
 	Machines []machineState `json:"machines"`
+	Seconds  float64        `json:"seconds"` // since this stage began
 	Error    string         `json:"error"`
 }
 
@@ -627,6 +632,9 @@ func (a *app) progress(context.Context, nothing) (any, error) {
 	}
 	r := a.run
 	p := progressJSON{Running: true, Stopping: r.stopping, Machine: cmp.Or(r.now.Target, r.targets[0]), Stage: cmp.Or(r.now.Stage, check.StageConnect), Test: r.now.Drill, Done: r.done, Total: r.total}
+	if !r.since.IsZero() {
+		p.Seconds = a.now().Sub(r.since).Seconds()
+	}
 	state := "done"
 	for _, t := range r.targets {
 		if t == p.Machine {

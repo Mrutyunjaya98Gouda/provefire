@@ -14,3 +14,7 @@
 12. **A look-alike is only "quiet" if an alert could have come:** its event arrived, on time, and the rule is known to work. Anything else is "inconclusive".
 13. **ProveFire asks Elasticsearch for its rights before a search.** A search leaves out an index that the account may not read, and the empty answer looks like "no alert".
 14. **One CodeQL finding is accepted: `go/disabled-certificate-check` in `internal/siem/http.go`.** With `pin_sha256`, Go's usual check is switched off and replaced by a stricter one: the server must show exactly the pinned certificate. `TestPinnedCertificate` shows that the right one is accepted, and that a wrong pin and a missing pin are refused.
+15. **The interface is a local web page, not a desktop app.** It is part of the one program, needs no second installation, and works on Windows, macOS and Linux. A hosted service would hold passwords and blind spots of other people.
+16. **The secret of the interface is sent as a header, not as a cookie.** Browsers do not separate cookies by port, so a server of another user on the same computer would get it.
+17. **"Get the basic tests" narrows decision 8.** ProveFire still holds no copy of the library. It knows the SHA-256 of 12 converted tests, downloads them from one fixed version, and refuses anything else. A person still reads and approves each one.
+18. **A second CodeQL finding is accepted: a "weak hash of a password" in `internal/ui/setup.go`.** The hash is the fingerprint of a server's certificate, which is public. No password is hashed there.

@@ -132,7 +132,9 @@ func (c *client) once(ctx context.Context, method, path string, body []byte, out
 	c.auth(req)
 	res, err := c.http.Do(req)
 	if err != nil {
-		return ctx.Err() == nil, err
+		// A wrong certificate does not get better by asking again.
+		var bad *tls.CertificateVerificationError
+		return ctx.Err() == nil && !errors.As(err, &bad), err
 	}
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))

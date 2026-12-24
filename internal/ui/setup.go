@@ -573,10 +573,11 @@ func plain(err error) error {
 		{"not the pinned one", "The server showed another certificate than the confirmed one. If Elasticsearch and Kibana have different certificates, give the file of your company's certificate authority under More settings."},
 		{"401 Unauthorized", "The alarm system refused the password or key."},
 		{"no such host", "There is no server with this name. Check the address."},
+		{"could not resolve hostname", "There is no computer with this name. Check the address."},
 		{"connection refused", "Nothing answers at this address. Check the address and the port."},
 		{"context deadline exceeded", "There was no answer in time. Check the address, and whether a firewall is in between."},
 	} {
-		if strings.Contains(text, x[0]) {
+		if strings.Contains(strings.ToLower(text), strings.ToLower(x[0])) {
 			return fmt.Errorf("%s (%s)", x[1], text)
 		}
 	}

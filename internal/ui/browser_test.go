@@ -234,6 +234,31 @@ func TestWholeWayInABrowser(t *testing.T) {
 	c.open(other.base + "/").heading("This tab is not connected to ProveFire")
 }
 
+// The fingerprint is shown, and what was typed before is still there.
+func TestConnectInABrowser(t *testing.T) {
+	c := browser(t)
+	srv, _ := elastic(t, "key-9f2")
+	s := serve(t, Options{})
+	p := c.open(s.base + "/#t=" + s.secret)
+	p.click("Set up ProveFire")
+	p.heading("Connect your alarm system")
+	for id, v := range map[string]string{"elasticsearch": srv.URL, "kibana": srv.URL, "secret": "key-9f2"} {
+		p.eval(fmt.Sprintf("(()=>{const i=document.getElementById('f-%s');i.value=%q;i.dispatchEvent(new Event('input'))})()", id, v))
+	}
+	p.click("Test the connection")
+	p.wait("document.body.innerText.includes('Is this really your server?')")
+	p.click("Test the connection")
+	if got := p.eval("document.querySelector('.agree input').checkValidity()"); got != "false" {
+		t.Error("the fingerprint does not need a confirmation")
+	}
+	p.eval("document.querySelector('.agree input').click()")
+	p.click("Test the connection")
+	p.heading("Add the computers to test")
+	if strings.Contains(p.eval("document.documentElement.outerHTML"), "key-9f2") {
+		t.Error("the key is in the page")
+	}
+}
+
 // The browser gets a file, and the file leads to the connected page.
 func TestTheFileOpensThePage(t *testing.T) {
 	c, doors := browser(t), make(chan string, 1)

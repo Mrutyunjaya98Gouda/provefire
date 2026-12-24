@@ -97,7 +97,7 @@ const STEPS = { ran: "The test ran", recorded: "It is in the computer's own log"
 
 // For each step: where it got lost, what that means, what to do.
 const WHY = {
-  ran: ["The test did not work on this computer", "The computer blocked the test or could not run it. Nothing was tested, so this says nothing about the alarm.", "Ask why the computer refused it. If a security program stopped it, that is good news, but the alarm is still untested."],
+  ran: ["The test did not work on this computer", "The computer blocked the test or could not run it. Nothing was tested, so this says nothing about the alarm.", "Ask whether the program is missing on this computer, or whether a security program stopped it. Stopping it is good news, but the alarm is still untested."],
   recorded: ["The computer never noted it", "The test ran, but the computer's own activity log has nothing about it. The alarm system cannot react to something that was never written down.", "Check that activity recording is running on this computer, and that it records programs that are started."],
   shipped: ["The note never arrived", "The computer wrote it down, but nothing reached the alarm system.", "Check the program that sends this computer's logs to the alarm system, and the connection between them."],
   "on-time": ["The note came too late or with a wrong time", "The alarm rule only looks at the last few minutes. This note was outside that time.", "Check the clock and time zone of this computer, and how long its logs take to arrive."],
@@ -141,7 +141,7 @@ function track(r) {
   return h(".track", { role: "img", "aria-label": cs.map((c, i) => STATIONS[i][0] + ": " + SPOKEN[c]).join(". ") },
     cs.map((c) => h("span.stop." + c, null, h("i", null, c === "bell" ? icon("bell") : c === "bad" ? icon("cross") : c === "unk" ? icon("ask") : null))));
 }
-const seconds = (s) => (s < 90 ? Math.max(0, Math.round(s)) + " seconds" : Math.round(s / 60) + " minutes");
+const seconds = (s) => (s < 90 ? n(Math.max(0, Math.round(s)), "second") : n(Math.round(s / 60), "minute"));
 function outcome(r) {
   const small = r.status === "detected" && r.seconds_to_alert != null ? "after " + seconds(r.seconds_to_alert)
     : r.known_gap ? "accepted for now" : "";
@@ -390,7 +390,7 @@ function running() {
   let shown = "";
   const paint = () => {
     const p = progress, title = p.test ? titleOf(p.test) : "";
-    const texts = { connect: ["Connecting to " + p.machine, "No test has started yet."], test: ["Testing: " + title, "On " + p.machine], wait: ["Waiting for the alarms", `On ${p.machine}. This takes up to ${seconds(S.wait_seconds)}.`], explain: ["Working out the results", "On " + p.machine] };
+    const texts = { connect: ["Connecting to " + p.machine, "No test has started yet."], test: ["Testing: " + title, "On " + p.machine], wait: ["Waiting for the alarms", `On ${p.machine}. This takes up to ${seconds(S.wait_seconds)}, ${seconds(p.seconds || 0)} so far.`], explain: ["Working out the results", "On " + p.machine] };
     const [a, b] = p.stopping ? ["Stopping", "ProveFire is cleaning up."] : texts[p.stage] || ["Starting", ""];
     if (shown !== a) { what.textContent = a; say(a); shown = a; }
     detail.textContent = b;
@@ -409,7 +409,7 @@ function running() {
     show();
   }, demo ? 500 : 1000);
   const end = busy("Stop and clean up", ".quiet", async () => { await api("POST", "stop", {}); });
-  return ["Check is running", field(what, detail, h(".bar", null, bar), h(".row", { }, h("span"), end[0]), end[1]), body(h(".stack", null, h("h2", null, "Computers"), list, h("p.muted", null, "You can close this tab. The check goes on as long as ProveFire is open.")))];
+  return ["Check is running", field(what, detail, h(".bar", null, bar), h(".row.top-gap", null, end[0]), end[1]), body(h(".stack", null, h("h2", null, "Computers"), list, h("p.muted", null, "You can close this tab. The check goes on as long as ProveFire is open.")))];
 }
 
 // ---- tests ----
@@ -422,7 +422,7 @@ function tests() {
   return ["Tests", field(h("h1", null, "Tests"), h("p.lead", null, "A test runs only after you have read it and approved it. If its file changes later, the approval no longer counts.")),
     body(h(".stack", null, S.pack_missing > 0 && h(".alert.plain.stack", null, h("h3", null, "Basic tests"), h("p", null, `${S.pack_missing} tests that only read information, from the public library Atomic Red Team. ProveFire downloads them from GitHub and checks that they are exactly the known ones. Nothing runs, and each one still needs your approval.`), h(".row", null, fetch[0]), fetch[1]),
       open.length > 0 && h(".row", null, h("p", null, h("strong", null, `${n(open.length, "test")} ${open.length === 1 ? "waits" : "wait"} for your approval.`)), link("test/" + open[0].id, ".btn", "Read the first one")),
-      S.tests.length ? h("ul.list", null, S.tests.map((t) => h("li.item", null, h("div", null, h("h3", null, link("test/" + t.id, "", t.title)), h("p.muted", null, t.rule ? "Should set off: " + (t.rule_name || t.rule) : "No alarm chosen yet")),
+      S.tests.length ? h("h2", null, "Your tests") : null, S.tests.length ? h("ul.list", null, S.tests.map((t) => h("li.item", null, h("div", null, h("h3", null, link("test/" + t.id, "", t.title)), h("p.muted", null, t.rule ? "Should set off: " + (t.rule_name || t.rule) : "No alarm chosen yet")),
         h("span.badge." + TEST_STATE[t.state][0], null, TEST_STATE[t.state][1]), t.state === "approved" && !t.rule ? link("test/" + t.id, "", "Choose the alarm") : null))) : h("p", null, "There are no tests yet.")))];
 }
 
@@ -441,7 +441,7 @@ function test(id) {
       t.state === "approved" ? h(".stack", null, h(".row", null, h("span.badge.yes", null, "Approved"), next && link("test/" + next.id, "", "Read the next test"), h("span.push", null, revoke[0])), revoke[1])
         : t.state !== "blocked" && h(".stack", null, h(".row", null, approve[0], next && link("test/" + next.id, ".btn.quiet", "Not now, next test")), approve[1]),
       t.state === "approved" && chooseRule(t)),
-    h("aside.side.stack", null, h("h2", null, "Where it comes from"), h("p", null, t.why), h("p", null, "ProveFire did not write this test: ", t.safe), h("details", null, h("summary", null, "Fingerprint of the file"), h("p", null, "Your approval counts only for a file with this SHA-256:"), h("code", null, t.sha256)))))];
+    h("aside.side.stack", null, h("h2", null, "Where it comes from"), h("p", null, t.why), h("p", null, h("strong", null, "Is it safe? "), t.safe), h("details", null, h("summary", null, "Fingerprint of the file"), h("p", null, "Your approval counts only for a file with this SHA-256:"), h("code", null, t.sha256)))))];
 }
 
 function chooseRule(t) {
@@ -491,6 +491,7 @@ const draft = { step: 1, kind: "elastic", login: "key", machines: [] };
 const STEP_NAMES = ["Alarm system", "Computers", "Permission", "Check"];
 function input(key, label, o = {}) {
   const i = h("input", { id: "f-" + key, name: key, type: o.type || "text", value: o.type === "password" ? "" : draft[key] || o.value || "", placeholder: o.placeholder, required: !o.optional && !o.keep, autocomplete: "off", spellcheck: "false", min: o.min, max: o.max });
+  if (o.type === "password") i.value = draft[key] || ""; // not as an attribute of the page
   i.addEventListener("input", () => {
     draft[key] = i.value;
     // A confirmed fingerprint belongs to one server only.
@@ -559,7 +560,7 @@ function setup(step) {
   } else if (draft.step === 2) {
     intro = "Only Linux computers can be tested for now. ProveFire must be installed on each of them.";
     draft.where ||= "ssh";
-    if (draft.machines.length) put(form, h("ul.list", null, draft.machines.map((m, i) => h("li.item", null, h("div", null, h("h3", null, m.name), h("p.muted", null, m.ssh ? "Reached through " + m.ssh : "This computer")), h("span.badge" + (m.kept ? "" : ".yes"), null, m.kept ? "Already set up" : "Answers"),
+    if (draft.machines.length) put(form, h("h2", null, "Computers in the setup"), h("ul.list", null, draft.machines.map((m, i) => h("li.item", null, h("div", null, h("h3", null, m.name), h("p.muted", null, m.ssh ? "Reached through " + m.ssh : "This computer")), h("span.badge" + (m.kept ? "" : ".yes"), null, m.kept ? "Already set up" : "Answers"),
       h("button.link", { type: "button", onclick: () => { draft.machines.splice(i, 1); show(); } }, "Remove")))));
     const add = h("fieldset.stack", null, h("h2", null, draft.machines.length ? "Add another computer" : "Add a computer"), S.local && radios("where", "Where is it?", [["ssh", "Another computer", "Reached through SSH"], ["here", "This computer", ""]]));
     if (draft.where === "ssh" || !S.local) put(add, input("ssh", "SSH address", { placeholder: "provefire@files.example.com", optional: draft.machines.length > 0, help: "This computer must be able to sign in there with a key, without a password." }));
@@ -620,7 +621,7 @@ async function show() {
   const quit = busy("Close ProveFire", ".link", async () => { await api("POST", "quit", {}); stop("ProveFire is closed", "You can close this tab."); });
   const app = document.getElementById("app");
   app.replaceChildren();
-  put(app, demo && h(".sample", null, h(".page", null, h("strong", null, "Demo with made-up results"), h("span", null, "Larkfield Dental does not exist. Nothing here touches a real computer."), h("a", { href: "https://github.com/Mrutyunjaya98Gouda/provefire" }, "About ProveFire"))),
+  put(app, demo && h("aside.sample", { "aria-label": "About this demo" }, h(".page", null, h("strong", null, "Demo with made-up results"), h("span", null, "Larkfield Dental does not exist. Nothing here touches a real computer."), h("a", { href: "https://github.com/Mrutyunjaya98Gouda/provefire" }, "About ProveFire"))),
     h("header.top", null, h(".page", null, h("a.brand", { href: "#/results" }, h("img", { src: "icon.svg", alt: "" }), "ProveFire"),
       h("nav", { "aria-label": "Pages" }, S && S.ready ? NAV.map(([to, text]) => h("a", { href: "#/" + to, "aria-current": at === to ? "page" : null }, text)) : null))),
     main, h("footer.page", null, h(".row.muted", null, h("span", null, "ProveFire " + (S ? S.version : "")), S && S.ready && link("setup/1", "", "Setup"), !demo && h("span.push", null, quit[0]))));
