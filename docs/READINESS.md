@@ -19,7 +19,7 @@
 
 ## Blind spots
 
-Tested in the lab with Linux audit, Auditbeat with Elastic 9.2.3, and a real Wazuh 4.14.1 agent: 34 situations, 34 expected answers. The lab in CI runs on a machine with systemd. A separate review by another Claude session found 15 faults, 12 of which could show a machine as "watching" that is not. All are fixed and have a test. Each test failed on the old code, except the one about systemd giving no answer, which has no counterpart there. Not tested: the other sensors that are known by name, and control groups of version 1.
+Tested in the lab with Linux audit, Auditbeat with Elastic 9.2.3, and a real Wazuh 4.14.1 agent: 34 situations, 34 expected answers. The lab in CI runs on a machine with systemd. A separate review by another Claude session found 15 faults, 12 of which could show a machine as "watching" that is not. All are fixed and have a test. The tests failed on the old code, except two that need functions it did not have (systemd gives no answer, an answer for another attempt). Not tested: the other sensors that are known by name, and control groups of version 1.
 
 ## The interface
 
