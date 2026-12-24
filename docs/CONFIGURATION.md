@@ -106,7 +106,7 @@ known_gaps:                        # an accepted blind spot
     tls: {pin_sha256: ...}               # or ca_file
 ```
 
-A rule is the name of a saved search. It needs the action "Add to Triggered Alerts", or nobody can see from outside whether it went off. ProveFire runs the searches of your rules again, on the events of the test. It refuses every command that is not on its [list of commands that only read](../internal/siem/splunk.go), and every search inside another one.
+A rule is the name of a saved search. It needs the action "Add to Triggered Alerts", or nobody can see from outside whether it went off. If the search itself names a time, such as `earliest=-5m`, or the alert has a condition of its own, ProveFire cannot repeat it later and says "unknown" where it would have to guess. ProveFire runs the searches of your rules again, on the events of the test. It refuses every command that is not on its [list of commands that only read](../internal/siem/splunk.go), and every search inside another one.
 
 **Microsoft Sentinel** (built from documents, never tried with the real service)
 
@@ -173,6 +173,8 @@ provefire schedule --off suite.yaml
 
 - A check without a person needs the passwords. `--keep-secrets` copies them from the environment into `secrets.json` next to the suite, which only your account can read. It is not encrypted, because a key next to it would add nothing. `--off` leaves it there: delete it if you do not need it.
 - It runs under your account. On Linux without a session, for example on a server, allow it once with `loginctl enable-linger`. On Windows it runs only while you are signed in, also if the screen is locked.
+- One account has one daily check. To plan another suite, end the first with `--off` and its file.
+- As root, everything that the suite names must belong to root, and so must the folders.
 - A computer that was off runs the check when it is on again.
 - You get a message when a problem is new, when it is solved, once a week while it is open, and in the week before the permission ends. The word "unclear" is a problem too: nobody knows then whether the alarm works.
 - Slack was tested with a stand-in for its server, email with a real mail protocol but no real provider.

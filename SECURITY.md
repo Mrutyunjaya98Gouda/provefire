@@ -21,6 +21,9 @@ Please report a weakness privately, not in a public issue: on the [Security tab]
 | A search of Splunk changes something | Before ProveFire runs the search of a rule, Splunk's parser takes it apart. Only commands from a list that read and calculate are run. Searches inside others are refused | `TestSplunkAlerts`, `TestSplunkRules` |
 | A suggested change makes a rule worse | It is only shown. With Elastic and Splunk it was tried on the test and the look-alikes. A person makes the change | `TestElasticFix`, `TestSplunkFixIsTried`, `TestSplunkChanges`, `TestWazuhFixIsNotCalledTested` |
 | The daily check runs without permission | It uses the same scope and approvals as any run. If the permission has ended, nothing runs and the message says so | `TestOnce`, `TestNothingRunsWithoutPermission` |
+| An alert of something else counts for a test | The event must have arrived before the alert | `TestSplunkAlertBeforeTheEventArrived`, `TestSentinelAlertBeforeTheEventArrived` |
+| Another account decides what root checks every day | The program, the suite, the permission, the drills and their folders must belong to root | `TestOnlyRoot`, `TestRootsFilesAreAllChecked` |
+| The daily check breaks and nobody notices | It says so itself, also if it hangs or cannot read its own files. The page shows a plan that is late | `TestEndlessCheckIsNews`, `TestDamagedStateIsTold`, `TestLateAlsoIfNoneEverRan`, `TestDailyWithoutItsSecretsIsTold` |
 | A message tells too much | It holds fixed words and the names of the test and the machine. Email is always encrypted. The address of a Slack webhook is treated as a password | `TestOnlyNews`, `TestSlack`, `TestEmailNeedsEncryption` |
 | A program of a drill outlives the agent on Windows | Windows ends it with the job object. It is in the job before its first instruction | `TestRunOnWindows`, `TestKilledAgentOnWindows` |
 | A changed download | The installers and "Get more tests" compare it with a known SHA-256 | the CI job `test` and `desktop`, `TestPackKeepsOnlyKnownTests` |
@@ -49,7 +52,7 @@ What this does not stop: a program that runs under your own account, the adminis
 
 ## What is not protected
 
-- **Passwords that the daily check keeps** lie unencrypted in `secrets.json`, readable for your account only. A program under your account can read them, and so can an administrator. Without the daily check there is no such file.
+- **Passwords that the daily check keeps** lie unencrypted in `secrets.json`, readable for your account only (on Windows by its access list, `TestSecretsAreForThisAccountOnWindows`). A program under your account can read them, and so can an administrator. Without the daily check there is no such file.
 - **On Windows, a drill can ask a service to start a program**, for example the Task Scheduler. That program is not in the job, and the agent does not find it. None of the known tests does this.
 - **The installer trusts the release on GitHub.** It would not notice a release that somebody replaced together with its checksums. `gh attestation verify` does.
 

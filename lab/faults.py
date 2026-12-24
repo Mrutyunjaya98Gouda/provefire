@@ -262,7 +262,7 @@ def splunk():
     judge("rule writes a file, so it is not run", "inconclusive", got["PF writes"])
     judge("rule does not run in time", "alerted", got["PF hourly"])
     judge("alert has a condition of its own", "alerted", got["PF custom"])
-    judge("rule names its own span of time, cannot be repeated", "inconclusive", got["PF own time"])
+    judge("rule names its own span of time", "detected", got["PF own time"])
     # Another program sets the alert off. The event of the test, of the same group
     # and the same minute, only arrives after that.
     log = "data/inputs/monitor/" + urllib.parse.quote("/host-audit/audit.log", safe="")

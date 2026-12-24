@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0
 
 - **Windows machines** can be tested, with Sysmon. The agent, the cleanup, the blind spots and the search in the event log work there
 - **Splunk Enterprise** as an alarm system, and **Microsoft Sentinel**, which was never tried with the real service

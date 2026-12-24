@@ -2,7 +2,7 @@
 
 **Beta.** State of 24 December 2026. A second Claude session, which had not built it, attacked version 0.1.0 and found and fixed 21 faults. There has been no independent security review by people. The interface in the browser (0.2.0) had its own separate review by another Claude session: 14 faults, all fixed. So did the blind spot finder (0.3.0): 15 faults, all fixed. Each has a test that failed before the fix, except one about the names of results.
 
-**What came after 0.3.0 has had no separate review yet:** Windows machines, Splunk, Sentinel, suggested changes, the daily check, history, coverage, more tests, the installers. It must not be released before that.
+The additions of 0.4.0 (Windows machines, Splunk, Sentinel, suggested changes, the daily check, history, coverage, more tests, the installers) had a separate review too, by a Claude session that had not built them: 18 faults, all fixed. The worst one was tried with a real Splunk: another program set an alert off, the event of the test arrived only after it, and ProveFire said that the alarm works.
 
 | Gate | State | Evidence, or what is missing |
 |---|---|---|
@@ -29,7 +29,7 @@ Tested on Windows Server 2025 of GitHub, with its own Sysmon, Winlogbeat and Ela
 
 ## Splunk and Sentinel
 
-Splunk Enterprise 10.9 in a container, with its trial licence, as administrator: 18 situations, 14 suggested changes, 8 situations of blind spots. Not tested: Splunk Cloud, Enterprise Security (the index `notable`), a cluster, an account with few rights, large amounts of data. Sentinel was built from Microsoft's documents of December 2026. **Nobody has tried it with the real service.**
+Splunk Enterprise 10.9 in a container, with its trial licence, as administrator: 21 situations, 3 of them from the separate review, 14 suggested changes, 8 situations of blind spots. Not tested: Splunk Cloud, Enterprise Security (the index `notable`), a cluster, an account with few rights, large amounts of data. Sentinel was built from Microsoft's documents of December 2026. **Nobody has tried it with the real service.**
 
 ## The daily check
 
