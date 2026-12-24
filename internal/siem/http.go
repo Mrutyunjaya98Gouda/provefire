@@ -104,29 +104,39 @@ func (c *client) call(ctx context.Context, method, path string, in, out any) err
 			return err
 		}
 	}
-	var err error
+	b, err := c.retry(ctx, method, path, "application/json", body)
+	if err != nil || out == nil {
+		return err
+	}
+	if err := json.Unmarshal(b, out); err != nil {
+		return fmt.Errorf("%s %s: the answer is not the expected JSON: %w", method, c.base+path, err)
+	}
+	return nil
+}
+
+func (c *client) retry(ctx context.Context, method, path, kind string, body []byte) (b []byte, err error) {
 	for try := range 4 {
 		if try > 0 {
 			select {
 			case <-ctx.Done():
-				return ctx.Err()
+				return nil, ctx.Err()
 			case <-time.After(c.wait << (try - 1)):
 			}
 		}
 		var again bool
-		if again, err = c.once(ctx, method, path, body, out); !again {
-			return err
+		if b, again, err = c.once(ctx, method, path, kind, body); !again {
+			return b, err
 		}
 	}
-	return err
+	return b, err
 }
 
-func (c *client) once(ctx context.Context, method, path string, body []byte, out any) (again bool, err error) {
+func (c *client) once(ctx context.Context, method, path, kind string, body []byte) (b []byte, again bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, method, c.base+path, bytes.NewReader(body))
 	if err != nil {
-		return false, err
+		return nil, false, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", kind)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "provefire")
 	c.auth(req)
@@ -134,29 +144,23 @@ func (c *client) once(ctx context.Context, method, path string, body []byte, out
 	if err != nil {
 		// A wrong certificate does not get better by asking again.
 		var bad *tls.CertificateVerificationError
-		return ctx.Err() == nil && !errors.As(err, &bad), err
+		return nil, ctx.Err() == nil && !errors.As(err, &bad), err
 	}
 	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, maxBody+1))
+	b, err = io.ReadAll(io.LimitReader(res.Body, maxBody+1))
 	if err != nil {
-		return ctx.Err() == nil, err
+		return nil, ctx.Err() == nil, err
 	}
 	if len(b) > maxBody {
-		return false, fmt.Errorf("%s answered with more than %d MiB", c.base, maxBody>>20)
+		return nil, false, fmt.Errorf("%s answered with more than %d MiB", c.base, maxBody>>20)
 	}
 	if res.StatusCode/100 != 2 {
 		text := strings.Join(strings.Fields(string(b)), " ")
 		if len(text) > 300 {
 			text = text[:300] + "..."
 		}
-		return res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500,
+		return nil, res.StatusCode == http.StatusTooManyRequests || res.StatusCode >= 500,
 			&statusError{res.StatusCode, fmt.Sprintf("%s %s: %s: %s", method, c.base+path, res.Status, text)}
 	}
-	if out == nil {
-		return false, nil
-	}
-	if err := json.Unmarshal(b, out); err != nil {
-		return false, fmt.Errorf("%s %s: the answer is not the expected JSON: %w", method, c.base+path, err)
-	}
-	return false, nil
+	return b, false, nil
 }

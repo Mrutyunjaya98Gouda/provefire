@@ -30,6 +30,7 @@ type Suite struct {
 	SIEM    struct {
 		Elastic *siem.ElasticConfig `yaml:"elastic"`
 		Wazuh   *siem.WazuhConfig   `yaml:"wazuh"`
+		Splunk  *siem.SplunkConfig  `yaml:"splunk"`
 		Files   *FilesConfig        `yaml:"files"`
 	} `yaml:"siem"`
 	// Delivery is where alerts end up for people, as JSON lines.
@@ -150,6 +151,9 @@ func Resolve(s *Suite, dir string) {
 	if c := s.SIEM.Elastic; c != nil {
 		near(&c.TLS.CAFile)
 	}
+	if c := s.SIEM.Splunk; c != nil {
+		near(&c.TLS.CAFile)
+	}
 	if c := s.SIEM.Wazuh; c != nil {
 		near(&c.TLS.CAFile)
 		near(&c.Alerts.File)
@@ -195,13 +199,13 @@ func parseSuite(b []byte, draft bool) (*Suite, error) {
 		bad("wait is longer than %s", maxWait)
 	}
 	n := 0
-	for _, set := range []bool{s.SIEM.Elastic != nil, s.SIEM.Wazuh != nil, s.SIEM.Files != nil} {
+	for _, set := range []bool{s.SIEM.Elastic != nil, s.SIEM.Wazuh != nil, s.SIEM.Splunk != nil, s.SIEM.Files != nil} {
 		if set {
 			n++
 		}
 	}
 	if n != 1 {
-		bad("siem needs exactly one of elastic, wazuh and files")
+		bad("siem needs exactly one of elastic, wazuh, splunk and files")
 	}
 	var names []string
 	for _, t := range s.Targets {
@@ -275,6 +279,13 @@ func (s *Suite) Secret() Secret {
 	case s.SIEM.Wazuh != nil:
 		c := s.SIEM.Wazuh
 		return Secret{c.PasswordEnv, strings.Join([]string{"wazuh", c.API, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), "password"}
+	case s.SIEM.Splunk != nil:
+		c := s.SIEM.Splunk
+		name, kind := c.TokenEnv, "token"
+		if name == "" {
+			name, kind = c.PasswordEnv, "password"
+		}
+		return Secret{name, strings.Join([]string{"splunk", c.URL, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), kind}
 	}
 	return Secret{}
 }
@@ -303,6 +314,9 @@ func (s *Suite) Connect(getenv func(string) string) (siem.SIEM, error) {
 		return siem.NewElastic(*s.SIEM.Elastic, getenv)
 	case s.SIEM.Wazuh != nil:
 		return siem.NewWazuh(*s.SIEM.Wazuh, getenv)
+	}
+	if s.SIEM.Splunk != nil {
+		return siem.NewSplunk(*s.SIEM.Splunk, getenv)
 	}
 	f := s.SIEM.Files
 	if f.RuleField == "" {

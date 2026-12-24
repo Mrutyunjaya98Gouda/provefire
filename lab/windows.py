@@ -76,6 +76,10 @@ def sysmon(folder):
     print(p.stdout[-600:], sh("sc.exe", "query", "Sysmon", check=False).stdout, flush=True)
 
 
+def configure(config):
+    sh(str(pathlib.Path(os.environ["SystemRoot"], "System32", "Sysmon.exe")), "-c", str(config))
+
+
 def up(folder):
     names = [f"elasticsearch/elasticsearch-{VERSION}", f"kibana/kibana-{VERSION}", f"beats/winlogbeat/winlogbeat-{VERSION}"]
     with concurrent.futures.ThreadPoolExecutor() as pool:
@@ -193,9 +197,13 @@ def main(folder, approved=None):
     look = suite.run("blind-spots", [("placeholder-windows", "pf-ok")])["machines"][0]
     expect("blind spots, Winlogbeat stopped", "stopped", look["state"], look["detail"])
     service("winlogbeat", "start", "RUNNING")
-    service("Sysmon", "stop", "STOPPED")
-    one(faults, suite, "Sysmon stopped", "recorded", "pf-ok")
-    service("Sysmon", "start", "RUNNING")
+    blind = folder / "blind.xml"
+    blind.write_text(SYSMON.replace('<ProcessCreate onmatch="exclude"/>', '<ProcessCreate onmatch="include"/>'))
+    configure(blind)
+    one(faults, suite, "Sysmon leaves out programs", "recorded", "pf-ok")
+    look = suite.run("blind-spots", [("placeholder-windows", "pf-ok")])["machines"][0]
+    expect("blind spots, Sysmon leaves out programs", "partly", look["state"], look["detail"])
+    configure(folder / "sysmon.xml")
     one(faults, suite, "everything works again", "detected", "pf-ok")
     if approved:
         packs(folder, faults, lab_rule, pathlib.Path(approved))
