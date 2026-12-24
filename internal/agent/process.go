@@ -25,8 +25,8 @@ func adoptOrphans() error {
 type procStat struct {
 	state            string
 	parent           int
-	start            string
-	envStart, envEnd string
+	start, startCode string
+	envStart, envEnd uint64
 }
 
 func readStat(pid int) (procStat, bool) {
@@ -40,8 +40,11 @@ func readStat(pid int) (procStat, bool) {
 	if len(f) < 49 {
 		return procStat{}, false
 	}
-	parent, err := strconv.Atoi(f[1])
-	return procStat{state: f[0], parent: parent, start: f[19], envStart: f[47], envEnd: f[48]}, err == nil
+	parent, err1 := strconv.Atoi(f[1])
+	from, err2 := strconv.ParseUint(f[47], 10, 64)
+	to, err3 := strconv.ParseUint(f[48], 10, 64)
+	return procStat{state: f[0], parent: parent, start: f[19], startCode: f[23], envStart: from, envEnd: to},
+		err1 == nil && err2 == nil && err3 == nil
 }
 
 // startTime identifies a process beyond its number, which the kernel reuses.
@@ -86,7 +89,7 @@ func processesWith(token string) (pids []int, sure bool) { return processesOf(to
 // descendants of this process that did not exist before.
 //
 // It is not sure if a process was just starting another program, because such a
-// process shows no environment for a moment.
+// process shows no environment, or only a part of it, for a moment.
 func processesOf(token, work string, before map[int]bool) (pids []int, sure bool) {
 	self := os.Getpid()
 	want := tokenEnv + "=" + token
@@ -119,21 +122,13 @@ func processesOf(token, work string, before map[int]bool) (pids []int, sure bool
 				continue
 			}
 			running[pid] = true
-			dir := "/proc/" + strconv.Itoa(pid)
-			if cwd, err := os.Readlink(dir + "/cwd"); err == nil && work != "" {
+			if cwd, err := os.Readlink("/proc/" + strconv.Itoa(pid) + "/cwd"); err == nil && work != "" {
 				cwd = strings.TrimSuffix(cwd, " (deleted)")
 				inFolder[pid] = cwd == work || strings.HasPrefix(cwd, work+"/")
 			}
-			env, err := os.ReadFile(dir + "/environ")
-			if err != nil { // ended, a kernel thread, or of another user
-				continue
-			}
-			if len(env) == 0 && startsProgram(dir, pid) {
-				unclear[pid] = true
-			}
-			if slices.Contains(strings.Split(string(env), "\x00"), want) {
-				hit[pid] = true
-			}
+			env, known := readEnviron(pid)
+			hit[pid] = slices.Contains(strings.Split(string(env), "\x00"), want)
+			unclear[pid] = !known
 		}
 	}
 	// A person who looks into the folder and starts the cleanup from there must
@@ -180,14 +175,38 @@ func descends(pid, self int, parents map[int]int, before map[int]bool) bool {
 	return false
 }
 
-// startsProgram tells a process in the middle of execve from a kernel thread, a
-// dead process and one that really has an empty environment.
-func startsProgram(dir string, pid int) bool {
-	if _, err := os.Readlink(dir + "/exe"); err != nil {
-		return false
+// readEnviron reads the environment that a process was started with. known is
+// false if the process was starting another program, because the environment is
+// then empty or cut off.
+//
+// The kernel first sets the end of the environment to 0, then for a moment to
+// the start, then to the end, and the address of the code after that.
+func readEnviron(pid int) (env []byte, known bool) {
+	dir := "/proc/" + strconv.Itoa(pid)
+	odd := 0
+	for range 3 {
+		before, ok1 := readStat(pid)
+		env, err := os.ReadFile(dir + "/environ")
+		if err != nil { // ended, or of another user
+			return nil, true
+		}
+		if len(env) == 0 {
+			// A kernel thread or a dead process has no program at all.
+			if _, err := os.Readlink(dir + "/exe"); err != nil {
+				return nil, true
+			}
+		}
+		after, ok2 := readStat(pid)
+		same := ok1 && ok2 && before.startCode != "0" && before.startCode == after.startCode &&
+			before.envStart == after.envStart && before.envEnd == after.envEnd
+		if same && after.envEnd-after.envStart == uint64(len(env)) {
+			return env, true
+		}
+		if same {
+			odd++
+		}
 	}
-	// The kernel sets the end of the environment last. If start and end differ
-	// now, the program started after the environment was read.
-	st, ok := readStat(pid)
-	return !ok || st.envEnd == "0" || st.envStart != st.envEnd
+	// A program can give up the memory that held its environment. That looks the
+	// same each time, and such a process must not make every cleanup fail.
+	return nil, odd == 3
 }

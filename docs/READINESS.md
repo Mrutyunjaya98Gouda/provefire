@@ -1,6 +1,6 @@
 # Readiness
 
-**Beta.** State of 24 December 2026. A second Claude session, which had not built it, attacked it and found and fixed 20 faults. There has been no independent security review by people.
+**Beta.** State of 24 December 2026. A second Claude session, which had not built it, attacked it and found and fixed 21 faults. There has been no independent security review by people.
 
 | Gate | State | Evidence, or what is missing |
 |---|---|---|
@@ -13,6 +13,6 @@
 | 7. CI | Open | Runs in the pull request: tests on x86-64 and ARM64, the lab on x86-64. Nothing has run on `main` |
 | 8. Supply chain | Open | Actions pinned, `govulncheck` in CI, SBOM and checksums from `build.sh`. CodeQL and provenance need a public repository |
 | 9. Operation | Open | JSON report, `doctor`, cleanup after a crash. There is no service to run. An upgrade was not tested |
-| 10. Performance | Passed | On a cloud machine with 4 cores: 8 ms for each attempt with cleanup. Searching 100 MB of audit log takes 0.12 s and 2 MB of memory (`go test ./internal/agent -run '^$' -bench .`). The wait for the alert decides the length of a run |
+| 10. Performance | Passed | On a cloud machine with 4 cores: 9 ms for each attempt with cleanup. Searching 100 MB of audit log takes 0.12 s and 2 MB of memory (`go test ./internal/agent -run '^$' -bench .`). The wait for the alert decides the length of a run |
 | 11. Release | Open | `build.sh 0.1.0` was run, and the program worked in clean Debian 12 and Alpine 3 containers. The release workflow was never started, and nothing is published |
 | 12. Documentation | Passed | Quick start followed from a clean clone, configuration, diagram, limits, troubleshooting |

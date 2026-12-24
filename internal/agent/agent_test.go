@@ -330,12 +330,24 @@ func TestKilledAgentIsCleanedLater(t *testing.T) {
 // A process that starts one program after the other must not escape a look at
 // the wrong moment. An ARM64 machine in CI found this.
 func TestProcessThatKeepsStartingPrograms(t *testing.T) {
+	// The kernel fills in the environment step by step. A long one takes longer,
+	// and so shows moments that a short one hides on most machines.
+	for _, more := range []int{0, 2000} {
+		keepsStarting(t, more)
+	}
+}
+
+func keepsStarting(t *testing.T, more int) {
+	t.Helper()
 	loop := filepath.Join(t.TempDir(), "loop")
 	if err := os.WriteFile(loop, []byte("exec /bin/sh "+loop+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("/bin/sh", loop)
 	cmd.Env = []string{tokenEnv + "=" + tok}
+	for i := range more {
+		cmd.Env = append(cmd.Env, fmt.Sprintf("V%d=x", i))
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
