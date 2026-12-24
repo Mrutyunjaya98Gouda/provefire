@@ -47,7 +47,7 @@ func empty(t *testing.T, r *Runner) {
 			t.Errorf("%s is not empty: %v %v", dir, e, err)
 		}
 	}
-	if p := processesWith(tok); len(p) != 0 {
+	if p, _ := processesWith(tok); len(p) != 0 {
 		t.Errorf("processes left: %v", p)
 	}
 }
@@ -292,7 +292,7 @@ func startAgent(t *testing.T, r string) (*exec.Cmd, io.WriteCloser) {
 	b, _ := json.Marshal(Request{Step: &Step{Token: tok, Drill: "marker", Variant: "slow", Digest: d.Digest, Source: d.Source}})
 	fmt.Fprintln(in, string(b))
 	for range 200 {
-		if len(processesWith(tok)) > 0 {
+		if p, _ := processesWith(tok); len(p) > 0 {
 			return cmd, in
 		}
 		time.Sleep(20 * time.Millisecond)
@@ -317,7 +317,7 @@ func TestKilledAgentIsCleanedLater(t *testing.T) {
 	cmd, _ := startAgent(t, filepath.Dir(filepath.Dir(r.Base)))
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
-	if len(processesWith(tok)) == 0 {
+	if p, _ := processesWith(tok); len(p) == 0 {
 		t.Fatal("nothing was left, so this test proves nothing")
 	}
 	got, err := r.Recover()
@@ -325,6 +325,32 @@ func TestKilledAgentIsCleanedLater(t *testing.T) {
 		t.Errorf("%+v %v", got, err)
 	}
 	empty(t, r)
+}
+
+// A process that starts one program after the other must not escape a look at
+// the wrong moment. An ARM64 machine in CI found this.
+func TestProcessThatKeepsStartingPrograms(t *testing.T) {
+	loop := filepath.Join(t.TempDir(), "loop")
+	if err := os.WriteFile(loop, []byte("exec /bin/sh "+loop+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("/bin/sh", loop)
+	cmd.Env = []string{tokenEnv + "=" + tok}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	hidden := 0
+	for range 300 {
+		pids, sure := processesWith(tok)
+		if len(pids) == 0 {
+			hidden++
+			if sure {
+				t.Fatal("sure that nothing runs, although it does")
+			}
+		}
+	}
+	t.Logf("hidden %d times in 300 looks", hidden)
 }
 
 func TestSearchLog(t *testing.T) {

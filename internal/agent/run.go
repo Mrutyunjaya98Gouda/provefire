@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -285,8 +286,8 @@ func (r *Runner) start(ctx context.Context, res *Result, v drill.Variant, work, 
 func (r *Runner) clean(n note) Cleanup {
 	c := Cleanup{Token: n.Token}
 	for range 20 {
-		pids := processesWith(n.Token)
-		if len(pids) == 0 {
+		pids, sure := processesWith(n.Token)
+		if len(pids) == 0 && sure {
 			break
 		}
 		for _, pid := range pids {
@@ -316,7 +317,8 @@ func (r *Runner) clean(n note) Cleanup {
 			c.Left = append(c.Left, "file "+p)
 		}
 	}
-	for _, pid := range processesWith(n.Token) {
+	left, _ := processesWith(n.Token)
+	for _, pid := range left {
 		c.Left = append(c.Left, "process "+strconv.Itoa(pid))
 	}
 	c.OK = len(c.Left) == 0
@@ -381,23 +383,59 @@ func startTime(pid int) string {
 	return fields[19]
 }
 
-// processesWith finds processes that inherited the token.
-func processesWith(token string) []int {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil
-	}
+// processesWith finds processes that inherited the token. It is not sure if one
+// was just starting another program, because such a process shows no environment
+// for a moment.
+func processesWith(token string) (pids []int, sure bool) {
 	want := tokenEnv + "=" + token
-	var out []int
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid == os.Getpid() {
-			continue
+	seen := map[string]bool{}
+	sure = true
+	// A process can end after leaving a child that is not in the list. So the
+	// list is read again until it has nothing new.
+	for range 20 {
+		entries, err := os.ReadDir("/proc")
+		if err != nil {
+			return pids, false
 		}
-		env, err := os.ReadFile("/proc/" + e.Name() + "/environ")
-		if err == nil && slices.Contains(strings.Split(string(env), "\x00"), want) {
-			out = append(out, pid)
+		news := false
+		for _, e := range entries {
+			pid, err := strconv.Atoi(e.Name())
+			if err != nil || pid == os.Getpid() || seen[e.Name()] {
+				continue
+			}
+			seen[e.Name()], news = true, true
+			dir := "/proc/" + e.Name()
+			env, err := os.ReadFile(dir + "/environ")
+			if err != nil { // ended, a kernel thread, or of another user
+				continue
+			}
+			if len(env) == 0 && startsProgram(dir) {
+				sure = false
+			}
+			if slices.Contains(strings.Split(string(env), "\x00"), want) {
+				pids = append(pids, pid)
+			}
+		}
+		if !news {
+			return pids, sure
 		}
 	}
-	return out
+	return pids, false
+}
+
+// startsProgram tells a process in the middle of execve from a kernel thread, a
+// dead process and one that really has an empty environment.
+func startsProgram(dir string) bool {
+	if _, err := os.Readlink(dir + "/exe"); err != nil {
+		return false
+	}
+	stat, err := os.ReadFile(dir + "/stat")
+	if err != nil {
+		return true
+	}
+	// The name in parentheses can hold anything. Fields 50 and 51 are the start
+	// and the end of the environment. The kernel sets the end last, and if they
+	// differ now, the program started after the environment was read.
+	f := strings.Fields(string(stat[bytes.LastIndexByte(stat, ')')+1:]))
+	return len(f) < 49 || f[48] == "0" || f[47] != f[48]
 }

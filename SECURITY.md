@@ -8,7 +8,7 @@ Please report a weakness privately to the owner of this repository, not in a pub
 |---|---|---|
 | A run on a machine without permission | The scope names each machine, the approver and an end date. The machine reports its own name and id before anything runs | `TestNothingRunsWithoutPermission`, `TestAllowHost` |
 | A changed or unreviewed drill | The scope pins its SHA-256. The agent also needs `--allow-custom` | `TestAllowDrill`, `TestServe` |
-| Something is left behind | Cleanup after success, failure, timeout, a lost connection and a killed agent. The result is checked, and a failed cleanup stops the run | `TestRun`, `TestLostConnectionStopsAndCleans`, `TestKilledAgentIsCleanedLater`, `TestFailedCleanupIsReported` |
+| Something is left behind | Cleanup after success, failure, timeout, a lost connection and a killed agent. The result is checked, and a failed cleanup stops the run | `TestRun`, `TestLostConnectionStopsAndCleans`, `TestKilledAgentIsCleanedLater`, `TestProcessThatKeepsStartingPrograms`, `TestFailedCleanupIsReported` |
 | An existing file is overwritten or deleted | An announced file must not exist, and its name must carry the token. A changed journal cannot name other files | `TestExistingFileIsLeftAlone`, `TestRecoverChecksTheJournal` |
 | Another user prepares the folder in `/tmp` | The folder must belong to this user, mode 0700, and not be a link | `TestPrivateDirRefusesOthers` |
 | Secrets in a report | Output of commands is counted and discarded | `TestOutputIsOnlyCounted` |
