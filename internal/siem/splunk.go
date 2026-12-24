@@ -113,12 +113,15 @@ type message struct {
 // have an incomplete answer, which must not look like "nothing found".
 func bad(ms []message) error {
 	for _, m := range ms {
-		if m.Type == "FATAL" || m.Type == "ERROR" || m.Type == "WARN" {
+		// Splunk calls it only an information when it ends a search early.
+		if m.Type == "FATAL" || m.Type == "ERROR" || m.Type == "WARN" || cutShort.MatchString(m.Text) {
 			return fmt.Errorf("Splunk says: %.300s", m.Text)
 		}
 	}
 	return nil
 }
+
+var cutShort = regexp.MustCompile(`(?i)auto-?(finali[sz]ed|cancell?ed)`)
 
 func epoch(t time.Time) string { return strconv.FormatFloat(float64(t.UnixMilli())/1000, 'f', 3, 64) }
 
@@ -353,7 +356,13 @@ func (s *Splunk) Heard(ctx context.Context, hostname string) (Contact, error) {
 	}
 	var last time.Time
 	for _, r := range rows {
-		if t := unix(r["lastTime"]); t.After(last) {
+		t := unix(r["lastTime"])
+		// One event with a date in the future would look like contact for ever. Then
+		// the time counts at which Splunk got the newest event.
+		if seen := unix(r["recentTime"]); !seen.IsZero() && t.After(seen) {
+			t = seen
+		}
+		if t.After(last) {
 			last = t
 		}
 	}
@@ -448,13 +457,18 @@ func (s *Splunk) rule(ctx context.Context, e entry) *Rule {
 	}
 	r.Warning = strings.Join(notes, ". ")
 	p, err := s.parse(ctx, r)
+	if err == nil && p.moves() {
+		r.LookbackUnknown = true // what the search says wins over its settings
+	}
 	switch {
-	case !yes(c["alert.track"]) && s.alerts == "":
+	case !yes(c["alert.track"]) && (s.alerts == "" || !notable(c)):
 		r.Untraceable = "this search does not add its alerts to the list of triggered alerts, so nobody can see from outside whether it went off. Switch on the action \"Add to Triggered Alerts\""
 	case err != nil:
 		r.Problem = cmp.Or(r.Problem, "Splunk cannot read the search: "+err.Error())
 	case p.first() != "search" && p.counts():
 		r.Untraceable = "this search reads summaries (" + p.first() + "), so its alert does not name the events behind it"
+	case p.moves() && p.Reports != "":
+		r.Untraceable = "this search names its own span of time, so it finds something else when ProveFire runs it later"
 	case p.counts() && !p.groups():
 		r.Untraceable = "this search counts, and its alert does not name the events behind it"
 	case p.Reports != "":
@@ -463,6 +477,12 @@ func (s *Splunk) rule(ctx context.Context, e entry) *Rule {
 		}
 	}
 	return r
+}
+
+// notable tells whether a saved search writes into the index of Enterprise
+// Security.
+func notable(c map[string]any) bool {
+	return yes(c["action.notable"]) || slices.ContainsFunc(strings.Split(str(c, "actions"), ","), func(a string) bool { return strings.TrimSpace(a) == "notable" })
 }
 
 var relative = regexp.MustCompile(`^-([0-9]*)(s|sec|secs|m|min|mins|h|hr|hrs|d|day|days|w|week|weeks)?(@[a-z0-9]+)?$`)
@@ -511,6 +531,13 @@ func (p *parsed) first() string {
 		return ""
 	}
 	return p.Commands[0].Command
+}
+
+// moving is a time in a search that depends on when it runs.
+var moving = regexp.MustCompile(`(?i)\b(_index_)?(earliest|latest)\s*=|\b(now|relative_time|time)\s*\(`)
+
+func (p *parsed) moves() bool {
+	return slices.ContainsFunc([]string{p.Events, p.Reports}, func(q string) bool { return moving.MatchString(quoted.ReplaceAllString(q, `""`)) })
 }
 
 func (p *parsed) counts() bool {
@@ -673,14 +700,21 @@ func (s *Splunk) Alerts(ctx context.Context, tokens []string) (map[string][]Aler
 	return out, err
 }
 
+// mostAlerts is how many alerts are looked at.
+const mostAlerts = 1000
+
 // fired lists the alerts since this program started, with their results.
 func (s *Splunk) fired(ctx context.Context) ([]*fired, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	since := s.since.Add(-10 * time.Minute) // the clock there can be behind
-	es, err := s.list(ctx, "/servicesNS/-/-/alerts/fired_alerts/-", url.Values{"count": {"1000"}, "sort_key": {"trigger_time"}, "sort_dir": {"desc"}})
+	es, err := s.list(ctx, "/servicesNS/-/-/alerts/fired_alerts/-", url.Values{"count": {itoa(mostAlerts)}, "sort_key": {"trigger_time"}, "sort_dir": {"desc"}})
 	if err != nil && !isStatus(err, http.StatusNotFound) {
 		return nil, err
+	}
+	var problem error
+	if len(es) >= mostAlerts && !unix(es[len(es)-1].Content["trigger_time"]).Before(since) {
+		problem = fmt.Errorf("Splunk has more than %d alerts of this time, so one of a test could be missing", mostAlerts)
 	}
 	var out []*fired
 	add := func(sid, rule string, at time.Time) {
@@ -692,15 +726,17 @@ func (s *Splunk) fired(ctx context.Context) ([]*fired, error) {
 		add(str(e.Content, "sid"), str(e.Content, "savedsearch_name"), unix(e.Content["trigger_time"]))
 	}
 	if s.alerts != "" {
-		rows, err := s.search(ctx, s.app, "search index="+s.alerts+keepTimes+" | head 1000 | fields orig_sid search_name source "+timeField+" "+indexField, since, time.Time{})
+		rows, err := s.search(ctx, s.app, "search index="+s.alerts+keepTimes+" | head "+itoa(mostAlerts)+" | fields orig_sid search_name source "+timeField+" "+indexField, since, time.Time{})
 		if err != nil {
 			return nil, err
+		}
+		if len(rows) >= mostAlerts {
+			problem = fmt.Errorf("the index %s has more than %d alerts of this time, so one of a test could be missing", s.alerts, mostAlerts)
 		}
 		for _, r := range rows {
 			add(str(r, "orig_sid"), cmp.Or(str(r, "search_name"), str(r, "source")), unix(r[indexField]))
 		}
 	}
-	var problem error
 	for i, f := range out {
 		if known := s.jobs[f.sid]; known != nil {
 			out[i] = known
@@ -798,7 +834,8 @@ func (s *Splunk) belongs(ctx context.Context, f *fired, events map[string][]Even
 			return ours, err
 		}
 		for t, es := range ask {
-			f.parts[t], f.known[t] = part[t], len(es)
+			f.parts[t] = slices.DeleteFunc(part[t], func(e Event) bool { return f.missedIt(e, es) })
+			f.known[t] = len(es)
 		}
 	}
 	for t := range events {
@@ -816,6 +853,22 @@ func (f *fired) before(events []Event) bool {
 		at := unix(e.Fields[indexField])
 		return at.IsZero() || !f.time.Add(time.Minute).Before(at)
 	})
+}
+
+// clocks is how much the clocks of two servers of one Splunk may differ.
+const clocks = 2 * time.Second
+
+// missedIt tells whether Splunk got an event only after the alert. Then another
+// event of the same group set it off, and nobody knows whether this one would.
+func (f *fired) missedIt(e Event, known []Event) bool {
+	at := unix(e.Fields[indexField])
+	for _, k := range known {
+		// A step of the search can drop the time.
+		if at.IsZero() && rawOf(e.Fields) != "" && strings.Contains(rawOf(k.Fields), rawOf(e.Fields)) {
+			at = k.Ingested
+		}
+	}
+	return !f.time.IsZero() && at.After(f.time.Add(clocks))
 }
 
 // holds tells whether a row stands for an event that came through the filter. A
@@ -857,7 +910,7 @@ func (s *Splunk) through(ctx context.Context, app string, p *parsed, events map[
 	}
 	// Our filter comes last, because a step before it may need all events.
 	const most = 10000
-	rows, err := s.search(ctx, app, fmt.Sprintf("%s | search _raw IN (%s) | head %d | fields *", p.Events, strings.Join(stars(terms), ", "), most), from, to)
+	rows, err := s.search(ctx, app, fmt.Sprintf("%s | search _raw IN (%s)%s | head %d | fields *", p.Events, strings.Join(stars(terms), ", "), keepTimes, most), from, to)
 	if err != nil {
 		return nil, err
 	}
@@ -913,6 +966,9 @@ func (s *Splunk) match(ctx context.Context, r *Rule, p *parsed, a Attempt) (Matc
 	if err != nil {
 		return Match{}, err
 	}
+	if len(parts[a.Token]) == 0 && p.moves() {
+		return Match{}, fmt.Errorf("%w: the search names its own span of time, which has passed the event by now", ErrCannot)
+	}
 	if len(parts[a.Token]) == 0 {
 		m := Match{Detail: "the search does not find the event"}
 		for _, f := range p.fields() {
@@ -945,6 +1001,9 @@ func (s *Splunk) match(ctx context.Context, r *Rule, p *parsed, a Attempt) (Matc
 	if n, err := strconv.Atoi(str(r.raw, "alert_threshold")); err == nil && str(r.raw, "alert_type") == "number of events" &&
 		str(r.raw, "alert_comparator") == "greater than" && rows <= n {
 		return Match{Detail: fmt.Sprintf("the search finds the event, but the alert asks for more than %d results", n)}, nil
+	}
+	if kind := str(r.raw, "alert_type"); kind != "" && kind != "always" && (kind != "number of events" || str(r.raw, "alert_comparator") != "greater than") {
+		return Match{}, fmt.Errorf("%w: the search finds the event, but the alert has a condition that ProveFire cannot try (%s)", ErrCannot, clip(strings.TrimSpace(kind+" "+str(r.raw, "alert_comparator")+" "+str(r.raw, "alert_threshold")+str(r.raw, "alert_condition"))))
 	}
 	return Match{OK: true}, nil
 }

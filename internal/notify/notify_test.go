@@ -87,6 +87,7 @@ type mailServer struct {
 	ca       string
 	starttls bool
 	auth     string
+	refuse   string // an address that does not exist
 	got      chan string
 }
 
@@ -179,6 +180,8 @@ func (s *mailServer) talk(conn net.Conn) {
 				log = "SECURE\n" + log
 			}
 			s.got <- log
+		case s.refuse != "" && strings.HasPrefix(cmd, "RCPT TO:<"+strings.ToUpper(s.refuse)):
+			say("550 nobody here")
 		case cmd == "QUIT":
 			say("221 bye")
 			return
@@ -214,6 +217,27 @@ func TestEmail(t *testing.T) {
 		if msg.Header.Get("Bcc") != "" || msg.Header.Get("Subject") != m.Subject || !strings.Contains(string(b), "Ünal's test") || !strings.Contains(string(b), "Bcc: x") || strings.Count(got, "RCPT TO") != 2 {
 			t.Errorf("%q\n%s", got, b)
 		}
+	}
+}
+
+// An address that is gone must not keep the message from the others, and it must
+// not go unnoticed.
+func TestEmailWithOneWrongAddress(t *testing.T) {
+	s := &mailServer{starttls: true, auth: "PLAIN", refuse: "gone@example.com"}
+	e := &Email{Server: s.run(t), From: "a@example.com", To: []string{"gone@example.com", "b@example.com"}}
+	e.CAFile = s.ca
+	none := func(string) string { return "" }
+	if err := e.send(t.Context(), Message{"S", []string{"x"}}, none); err == nil || !strings.Contains(err.Error(), "gone@example.com") {
+		t.Errorf("%v", err)
+	}
+	select {
+	case <-s.got:
+	default:
+		t.Error("nobody got the message")
+	}
+	e.To = e.To[:1]
+	if err := e.send(t.Context(), Message{"S", []string{"x"}}, none); err == nil || len(s.got) != 0 {
+		t.Errorf("%v, %d messages for nobody", err, len(s.got))
 	}
 }
 

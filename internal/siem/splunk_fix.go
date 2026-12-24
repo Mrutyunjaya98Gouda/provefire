@@ -201,11 +201,12 @@ func (s *Splunk) judge(ctx context.Context, r, before *Rule, f Fix, lookalikes [
 	var notes []string
 	for _, l := range lookalikes {
 		if len(l.Events) == 0 {
+			notes = []string{notTried}
 			continue
 		}
 		switch m, err := s.Match(ctx, r, l.Attempt); {
 		case err != nil:
-			notes = []string{"It could not be checked whether it stays quiet for every everyday action"}
+			notes = []string{notTried}
 		case m.OK:
 			f.Wrong = append(f.Wrong, l.Name)
 		default:

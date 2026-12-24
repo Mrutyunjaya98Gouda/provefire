@@ -13,6 +13,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
 )
 
@@ -51,10 +52,9 @@ func Set(program, suite, at string) error {
 	}
 	if os.Getuid() == 0 {
 		// Otherwise another account could decide what root starts every day.
-		for _, p := range []string{program, suite} {
-			if err := onlyRoot(p); err != nil {
-				return err
-			}
+		var err error
+		if program, suite, err = forRoot(program, suite); err != nil {
+			return err
 		}
 	}
 	dir, err := unitFolder()
@@ -156,12 +156,65 @@ func Look() (Plan, error) {
 	return p, nil
 }
 
+// forRoot checks everything that decides what root would do every day: the
+// program, the suite and the files that it names. It returns the real paths,
+// because somebody could turn a link to another place later.
+func forRoot(program, suite string) (string, string, error) {
+	program, err := filepath.EvalSymlinks(program)
+	if err != nil {
+		return "", "", err
+	}
+	if suite, err = filepath.EvalSymlinks(suite); err != nil {
+		return "", "", err
+	}
+	su, err := check.LoadSuite(suite)
+	if err != nil {
+		return "", "", err
+	}
+	// The passwords and what was told lie next to the suite. In a folder such as
+	// /tmp others could put theirs there first.
+	if st, err := os.Stat(filepath.Dir(suite)); err != nil {
+		return "", "", err
+	} else if st.Mode().Perm()&0o022 != 0 {
+		return "", "", errors.New("another account could put files into " + filepath.Dir(suite) + ", so root must not work with it every day")
+	}
+	paths := []string{program, suite, su.Scope}
+	for _, d := range su.Drills {
+		err := filepath.WalkDir(d, func(p string, _ fs.DirEntry, err error) error {
+			paths = append(paths, p)
+			return err
+		})
+		if err != nil {
+			return "", "", err
+		}
+	}
+	for _, t := range su.Targets {
+		if len(t.Agent) > 0 && filepath.IsAbs(t.Agent[0]) {
+			paths = append(paths, t.Agent[0])
+		}
+	}
+	for _, p := range paths {
+		if err := onlyRoot(p); err != nil {
+			return "", "", err
+		}
+	}
+	return program, suite, nil
+}
+
 // onlyRoot fails if another account could replace a file.
 func onlyRoot(path string) error {
+	// A link on the way counts too, or somebody could turn it later.
+	if err := rootsAlone(filepath.Dir(path)); err != nil {
+		return err
+	}
 	path, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return err
 	}
+	return rootsAlone(path)
+}
+
+func rootsAlone(path string) error {
 	for p := path; ; p = filepath.Dir(p) {
 		st, err := os.Lstat(p)
 		if err != nil {
@@ -169,7 +222,7 @@ func onlyRoot(path string) error {
 		}
 		sys, ok := st.Sys().(*syscall.Stat_t)
 		sticky := st.IsDir() && st.Mode()&os.ModeSticky != 0
-		if !ok || sys.Uid != 0 || st.Mode().Perm()&0o022 != 0 && !sticky {
+		if !ok || sys.Uid != 0 || st.Mode().Perm()&0o022 != 0 && !sticky && st.Mode()&os.ModeSymlink == 0 {
 			return errors.New("another account could change " + p + " (owner " + strconv.Itoa(int(sys.Uid)) + "), so root must not start it every day. Install ProveFire in a folder of root, or plan the check as another user")
 		}
 		if p == filepath.Dir(p) {

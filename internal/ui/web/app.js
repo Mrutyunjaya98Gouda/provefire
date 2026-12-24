@@ -556,7 +556,7 @@ async function daily() {
   const facts = [d.last ? `The last one was ${when(d.last)}.` : on && "It has not run yet.", d.open > 0 && `${n(d.open, "problem")} ${d.open === 1 ? "is" : "are"} open.`, on && !d.email.server && !d.slack && "Nobody gets a message, so look here now and then."].filter(Boolean).join(" ");
   return ["Daily check", field(h("h1", null, title), h("p.lead", null, "Alarms break silently. The daily check tests them every day, and you only hear from it when something stops working."), facts && h("p.note", null, facts)),
     body(h(".split", null, h(".stack", null,
-      d.late && h(".alert", { role: "alert" }, h("h3", null, "The daily check did not run"), h("p", null, "It is planned, but the last one is more than a day ago. Was this computer switched off?")),
+      d.late && h(".alert", { role: "alert" }, h("h3", null, "The daily check did not run"), h("p", null, (d.last ? "It is planned, but the last one is more than a day ago." : "It was planned more than a day ago, and none has run yet.") + " Was this computer switched off?")),
       d.undelivered && h(".alert", { role: "alert" }, h("h3", null, "The last message did not arrive"), h("p", null, d.undelivered)),
       d.other && h(".alert", null, h("p", null, "This computer already checks other settings each day: ", h("code", null, d.plan.suite), ". If you start it here, these take their place.")),
       d.plan.note && h(".alert.plain", null, h("p", null, d.plan.note)),

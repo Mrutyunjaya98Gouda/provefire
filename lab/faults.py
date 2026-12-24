@@ -3,7 +3,7 @@
 often ProveFire names the right step. Needs lab/up.sh. Uses only the standard
 library. Usage: faults.py elastic|wazuh|splunk
 Splunk needs lab/splunk.sh instead."""
-import base64, http.client, json, os, pathlib, socket, ssl, hashlib, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import base64, http.client, json, os, pathlib, socket, ssl, hashlib, subprocess, sys, tempfile, threading, time, urllib.error, urllib.parse, urllib.request
 
 LAB = pathlib.Path(__file__).resolve().parent
 TOOL = LAB.parent / "provefire"
@@ -243,7 +243,9 @@ def splunk():
     saved("PF threshold", touch, alert_threshold="1000")
     saved("PF writes", touch + " | stats count by host a0 argc | outputlookup pf_lab.csv")
     saved("PF hourly", touch, cron_schedule="59 23 31 12 *")
-    names = ["PF ok", "PF table", "PF groups", "PF count", "PF none", "PF off", "PF no schedule", "PF hidden", "PF query", "PF field", "PF later step", "PF threshold", "PF writes", "PF hourly"]
+    saved("PF custom", touch, alert_type="custom", alert_condition="search a1=nothing", alert_comparator="", alert_threshold="")
+    saved("PF own time", touch + " earliest=-5m latest=now | stats count by host a0")
+    names = ["PF ok", "PF table", "PF groups", "PF count", "PF none", "PF off", "PF no schedule", "PF hidden", "PF query", "PF field", "PF later step", "PF threshold", "PF writes", "PF hourly", "PF custom", "PF own time"]
     got = run(t, names, 75, env)
     judge("nothing broken", "detected", got["PF ok"])
     judge("rule that shows a table", "detected", got["PF table"])
@@ -259,6 +261,25 @@ def splunk():
     judge("alert asks for more results", "matched", got["PF threshold"], "more than 1000")
     judge("rule writes a file, so it is not run", "inconclusive", got["PF writes"])
     judge("rule does not run in time", "alerted", got["PF hourly"])
+    judge("alert has a condition of its own", "alerted", got["PF custom"])
+    judge("rule names its own span of time, cannot be repeated", "inconclusive", got["PF own time"])
+    # Another program sets the alert off. The event of the test, of the same group
+    # and the same minute, only arrives after that.
+    log = "data/inputs/monitor/" + urllib.parse.quote("/host-audit/audit.log", safe="")
+    saved("PF late", touch + " | stats count by host a0", dispatch__earliest_time="-1m@m", dispatch__latest_time="@m")
+    until = lambda second: time.sleep((second - time.time()) % 60)
+    until(40)
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["touch", "marker"], cwd=tmp, check=True)
+    until(50)
+    again = threading.Timer(22, lambda: api("POST", log + "/enable"))
+    again.start()
+    try:
+        api("POST", log + "/disable")
+        time.sleep(2)
+        judge("something else set the alert off, before the event arrived", "alerted", run(t, ["PF late"], 50, env)["PF late"])
+    finally:
+        again.join()
     try:
         api("POST", "data/inputs/monitor/" + urllib.parse.quote("/host-audit/audit.log", safe="") + "/disable")
         time.sleep(5)

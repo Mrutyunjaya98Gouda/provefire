@@ -104,16 +104,19 @@ func (e *Elastic) Fix(ctx context.Context, r *Rule, missed Attempt, lookalikes [
 	return out, nil
 }
 
+const notTried = "It could not be checked whether it stays quiet for every everyday action"
+
 // judge says what a change that works would do besides that.
 func (e *Elastic) judge(ctx context.Context, raw, before map[string]any, f Fix, lookalikes []Named) Fix {
 	f.Tested = true
 	for _, l := range lookalikes {
 		if len(l.Events) == 0 {
+			f.Note = notTried
 			continue
 		}
 		switch ok, err := e.preview(ctx, raw, l.Attempt); {
 		case err != nil:
-			f.Note = "It could not be checked whether it stays quiet for every everyday action"
+			f.Note = notTried
 		case ok:
 			f.Wrong = append(f.Wrong, l.Name)
 		default:

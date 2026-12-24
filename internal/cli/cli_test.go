@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -338,5 +339,49 @@ func TestTestsAreListed(t *testing.T) {
 	}
 	if code, _, _ := l.run("tests", "other", l.dir); code != check.ExitUsage {
 		t.Errorf("an unknown group: exit %d", code)
+	}
+}
+
+// Passwords that cannot be read stop the check, and that is news.
+func TestDailyWithoutItsSecretsIsTold(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the rights of a file work in another way")
+	}
+	l := newLab(t)
+	if err := os.WriteFile(filepath.Join(l.dir, "secrets.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, out, errOut := l.run("daily", filepath.Join(l.dir, "suite.yaml"))
+	if code != check.ExitInconclusive || !strings.Contains(out, "could not run at all") || !strings.Contains(errOut, "read by others") {
+		t.Errorf("exit %d\n%s%s", code, out, errOut)
+	}
+}
+
+// One account has one plan. Another suite must not lose it by accident.
+func TestScheduleLeavesAnotherSuiteAlone(t *testing.T) {
+	if runtime.GOOS != "linux" || os.Getuid() == 0 {
+		t.Skip("it uses the units of a normal account on Linux")
+	}
+	l := newLab(t)
+	home, bin := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+	if err := os.WriteFile(filepath.Join(bin, "systemctl"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	mine, theirs := filepath.Join(l.dir, "suite.yaml"), filepath.Join(l.dir, "other.yaml")
+	if err := os.WriteFile(theirs, []byte(l.suite), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, out, errOut := l.run("schedule", "-at", "07:00", theirs); code != 0 {
+		t.Fatalf("exit %d\n%s%s", code, out, errOut)
+	}
+	for _, args := range [][]string{{"-off"}, {"-at", "08:00"}, {}} {
+		if code, _, errOut := l.run(append(append([]string{"schedule"}, args...), mine)...); code == 0 || !strings.Contains(errOut, theirs) {
+			t.Errorf("%v: exit %d\n%s", args, code, errOut)
+		}
+	}
+	if code, out, _ := l.run("schedule", theirs); code != 0 || !strings.Contains(out, "07:00") {
+		t.Errorf("the plan is gone: exit %d\n%s", code, out)
 	}
 }

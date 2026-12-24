@@ -250,3 +250,26 @@ func TestSentinelSignInAndSettings(t *testing.T) {
 		}
 	}
 }
+
+// Events reach Sentinel some minutes late. An alert from before that was set off
+// by something else, even if the rule would find the event now.
+func TestSentinelAlertBeforeTheEventArrived(t *testing.T) {
+	for at, want := range map[string]int{"2026-12-24T10:00:05Z": 0, "2026-12-24T10:00:09Z": 1, "2026-12-24T10:06:00Z": 1} {
+		a, s := newAzure(t)
+		a.alerts = []map[string]any{
+			sentinelAlert(ruleOK, "1", map[string]any{"TimeGenerated": "2026-12-24T11:00:00Z"}), // changed later
+			sentinelAlert(ruleOK, "1", map[string]any{"TimeGenerated": at}),
+		}
+		if got, err := s.Alerts(t.Context(), []string{tok}); err != nil || len(got[tok]) != want {
+			t.Errorf("alert at %s: %+v %v", at, got, err)
+		}
+	}
+	a, s := newAzure(t)
+	for i := range mostAlerts {
+		a.alerts = append(a.alerts, sentinelAlert(ruleOther, fmt.Sprint(i), nil))
+	}
+	a.alerts = a.alerts[:mostAlerts]
+	if _, err := s.Alerts(t.Context(), nil); err == nil || !strings.Contains(err.Error(), "could be missing") {
+		t.Error(err)
+	}
+}

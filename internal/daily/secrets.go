@@ -59,7 +59,15 @@ func (s Secrets) Save(folder string) error {
 		}
 		return nil
 	}
-	return report.WriteFile(secretsPath(folder), func(w io.Writer) error { return json.NewEncoder(w).Encode(s) })
+	return report.WriteFile(secretsPath(folder), func(w io.Writer) error {
+		if f, ok := w.(*os.File); ok {
+			// Before anything is in it.
+			if err := protect(f.Name()); err != nil {
+				return fmt.Errorf("the file for the passwords cannot be kept from others, so nothing was written: %w", err)
+			}
+		}
+		return json.NewEncoder(w).Encode(s)
+	})
 }
 
 // Get returns a secret if it was given for this address.

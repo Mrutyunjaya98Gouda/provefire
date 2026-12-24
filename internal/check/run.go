@@ -493,14 +493,14 @@ func (r *Runner) poll(ctx context.Context, as []*attempt, rules map[string]*siem
 		waiting := false
 		var got map[string][]siem.Alert
 		got, err = r.SIEM.Alerts(ctx, tokens)
-		if err == nil {
-			for _, a := range as {
-				// A log can be rotated during the wait. What was seen stays seen.
-				if len(got[a.token]) >= len(a.alerts) {
-					a.alerts = got[a.token]
-				}
+		for _, a := range as {
+			// A log can be rotated during the wait. What was seen stays seen, also
+			// if another alert could not be read.
+			if len(got[a.token]) >= len(a.alerts) {
+				a.alerts = got[a.token]
 			}
-		} else {
+		}
+		if err != nil {
 			r.Log("alerts could not be read, trying again: %v", err)
 		}
 		if r.Suite.Delivery != nil {

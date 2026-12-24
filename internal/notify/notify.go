@@ -216,10 +216,15 @@ func (e *Email) send(ctx context.Context, m Message, getenv func(string) string)
 	if err := c.Mail(e.From); err != nil {
 		return err
 	}
+	// One wrong address must not keep the message from everybody else.
+	var refused []error
 	for _, to := range e.To {
 		if err := c.Rcpt(to); err != nil {
-			return err
+			refused = append(refused, fmt.Errorf("the mail server refused %s: %w", to, err))
 		}
+	}
+	if len(refused) == len(e.To) {
+		return errors.Join(refused...)
 	}
 	w, err := c.Data()
 	if err != nil {
@@ -233,7 +238,7 @@ func (e *Email) send(ctx context.Context, m Message, getenv func(string) string)
 	}
 	// The message is accepted. A mistake while saying goodbye changes nothing.
 	_ = c.Quit()
-	return nil
+	return errors.Join(refused...)
 }
 
 // compose writes the mail. The body is in base64, so no line of it can be taken

@@ -12,7 +12,9 @@ import (
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/notify"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
 )
 
@@ -71,12 +73,12 @@ func TestOnlyNews(t *testing.T) {
 		{rep(res("x", bad), res("y", open)), "found 1 new problem", "Still open from before: 1 problem"},
 		{rep(res("x", open), res("y", open)), "", ""},
 		{rep(res("x", good), res("y", bad)), "found 1 new problem", "Solved:\n- Test x on a\n"},
-		{rep(res("x", good), res("y", good)), "everything that is tested works again", "- Test y on a\n"},
+		{rep(res("x", good), res("y", good)), "no known problem is open", "- Test y on a\n"},
 		{away, "found 1 new problem", "- a: this computer could not be tested"},
 		{nil, "found 1 new problem", "- the daily check could not run at all"},
-		{rep(res("x", good), res("y", good)), "works again", "- the daily check runs again"},
+		{rep(res("x", good), res("y", good)), "no known problem is open", "- the daily check runs again"},
 		{left, "found 1 new problem", "- a: a test left something behind on this computer"},
-		{rep(res("x", good), res("y", good)), "works again", ""},
+		{rep(res("x", good), res("y", good)), "no known problem is open", ""},
 		{rep(res("x", check.StatusFalseAlarm)), "found 1 new problem", "went off for normal work"},
 		{rep(gap), "", ""}, // accepted by a person, which is not the same as solved
 		{rep(res("x", "a-word-from-the-future")), "found 1 new problem", "no clear answer"},
@@ -237,12 +239,61 @@ func TestOneProblemForEachAlarm(t *testing.T) {
 		{results(check.StatusDetected, check.StatusMissed, check.StatusQuiet), "", 1},
 		{results(check.StatusInconclusive, check.StatusMissed, check.StatusFalseAlarm), "found 1 new problem", 2},
 		{results(check.StatusDetected, check.StatusDetected, check.StatusInconclusive), "", 1},
-		{results(check.StatusDetected, check.StatusDetected, check.StatusQuiet), "works again", 0},
+		{results(check.StatusDetected, check.StatusDetected, check.StatusQuiet), "no known problem is open", 0},
 		{accepted, "", 0},
 	} {
 		m, _ := s.day(i, c.r)
 		if !strings.Contains(m.Subject, c.want) || (c.want == "") != (m.Subject == "") || len(s.Problems) != c.open {
 			t.Errorf("day %d: %q, %d open: %v", i, m.Subject, len(s.Problems), s.Problems)
 		}
+	}
+}
+
+// A check that never comes to its end must not end in silence every day.
+func TestEndlessCheckIsNews(t *testing.T) {
+	var sent []notify.Message
+	o := Options{Folder: t.TempDir(), Now: func() time.Time { return start }, Limit: 50 * time.Millisecond, Title: func(_, n string) string { return n },
+		Send: func(_ context.Context, m notify.Message) error { sent = append(sent, m); return nil },
+		Open: func() (*check.Runner, error) {
+			d := &drill.Drill{ID: "x", Name: "Test x", Risk: "workspace", Builtin: true, Attack: []drill.Variant{{ID: "a"}}}
+			return &check.Runner{Suite: &check.Suite{Targets: []check.Target{{Name: "a", Agent: []string{endless()}}}, Checks: []check.Check{{Drill: "x", Rule: "r"}}},
+				Scope: &scope.Scope{Risk: []string{"workspace"}}, Drills: []*drill.Drill{d}, Log: func(string, ...any) {}}, nil
+		}}
+	if runtime.GOOS == "windows" {
+		t.Skip("it needs cat")
+	}
+	_, err := Once(t.Context(), o)
+	if err == nil || len(sent) != 1 || !strings.Contains(strings.Join(sent[0].Lines, " "), "could not be tested") {
+		t.Errorf("%v %+v", err, sent)
+	}
+}
+
+// endless is a program that waits for its input and never answers.
+func endless() string { return "/bin/cat" }
+
+func TestDamagedStateIsTold(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "daily.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var sent []notify.Message
+	_, err := Once(t.Context(), Options{Folder: dir, Now: func() time.Time { return start },
+		Send: func(_ context.Context, m notify.Message) error { sent = append(sent, m); return nil }})
+	if err == nil || len(sent) != 1 || !strings.Contains(strings.Join(sent[0].Lines, " "), "could not run at all") {
+		t.Errorf("%v %+v", err, sent)
+	}
+}
+
+func TestLateAlsoIfNoneEverRan(t *testing.T) {
+	dir := t.TempDir()
+	if err := Planned(dir, start); err != nil {
+		t.Fatal(err)
+	}
+	s, err := LoadState(dir)
+	if err != nil || s.Late(start.Add(20*time.Hour)) || !s.Late(start.Add(30*time.Hour)) {
+		t.Errorf("%+v %v", s, err)
+	}
+	if (&State{}).Late(start) {
+		t.Error("nothing is planned, and it is late")
 	}
 }

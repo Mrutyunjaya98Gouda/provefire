@@ -83,7 +83,9 @@ type State struct {
 	Ends string `json:"ends,omitempty"`
 	// Last is the last time that the daily check was started, and Undelivered
 	// is set if its message reached nobody.
-	Last        time.Time `json:"last,omitzero"`
+	Last time.Time `json:"last,omitzero"`
+	// Planned is when somebody last planned the daily start.
+	Planned     time.Time `json:"planned,omitzero"`
 	Undelivered string    `json:"undelivered,omitempty"`
 }
 
@@ -110,6 +112,26 @@ func LoadState(folder string) (*State, error) {
 		s.Problems = map[string]Problem{}
 	}
 	return s, nil
+}
+
+// Planned notes that the daily start was planned now.
+func Planned(folder string, now time.Time) error {
+	s, err := LoadState(folder)
+	if err != nil {
+		return err
+	}
+	s.Planned = now
+	return s.save(folder)
+}
+
+// Late tells whether a planned check should have run by now, also if none has
+// ever run.
+func (s *State) Late(now time.Time) bool {
+	last := s.Last
+	if s.Planned.After(last) {
+		last = s.Planned
+	}
+	return !last.IsZero() && now.Sub(last) > 26*time.Hour
 }
 
 func (s *State) save(folder string) error {
@@ -261,7 +283,8 @@ func (s *State) message(next map[string]Problem, news, solved []Problem, ends ti
 			m.Lines = append(m.Lines, "Still open from before: "+plural(old, "problem", "problems"), "")
 		}
 	case len(solved) > 0 && len(next) == 0:
-		m.Subject = "ProveFire: everything that is tested works again"
+		// Not "everything works": somebody may have accepted a gap.
+		m.Subject = "ProveFire: no known problem is open any more"
 		m.Lines = list("Solved:", solved, Problem.solved)
 	case again:
 		var open []Problem
@@ -293,16 +316,26 @@ type Options struct {
 	Title func(id, name string) string
 	Send  func(context.Context, notify.Message) error
 	Now   func() time.Time
+	// Limit is how long a check may take, or zero for the usual time.
+	Limit time.Duration
 }
+
+// limit is shorter than what the timers of the system allow. They would end the
+// program, and then nobody would hear that the check never comes to its end.
+const limit = 5 * time.Hour
 
 // Once runs the check, keeps its result, and sends a message if there is news.
 // The report is nil if nothing could be tested.
 func Once(ctx context.Context, o Options) (*check.Report, error) {
+	now := o.Now()
 	s, err := LoadState(o.Folder)
 	if err != nil {
-		return nil, err
+		// It stays as it is for a person to look at. Silence would look as if
+		// everything works, so this is told every day.
+		p := Problem{Kind: NotRun, Since: now}
+		m, _ := (&State{Told: now}).message(map[string]Problem{"run": p}, []Problem{p}, nil, time.Time{}, now)
+		return nil, errors.Join(err, o.Send(ctx, m))
 	}
-	now := o.Now()
 	bad, fine := map[string]Problem{}, map[string]bool{}
 	var rep *check.Report
 	var runErr error
@@ -312,7 +345,9 @@ func Once(ctx context.Context, o Options) (*check.Report, error) {
 	} else {
 		var r *check.Runner
 		if r, runErr = o.Open(); runErr == nil {
-			rep, runErr = r.Run(ctx)
+			limited, cancel := context.WithTimeout(ctx, cmp.Or(o.Limit, limit))
+			rep, runErr = r.Run(limited)
+			cancel()
 		}
 		if ctx.Err() != nil {
 			// The computer is shutting down, or a person stopped it. That is no news.

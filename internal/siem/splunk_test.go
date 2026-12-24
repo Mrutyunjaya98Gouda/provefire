@@ -372,3 +372,97 @@ func TestSplunkFixIsTried(t *testing.T) {
 		t.Errorf("%+v %v", f, err)
 	}
 }
+
+// Splunk got the event of the test only after the alert. So another event of the
+// same group set it off, and that must not count as "the alarm works".
+func TestSplunkAlertBeforeTheEventArrived(t *testing.T) {
+	const find = "search index=main a0=touch a1=marker | stats count by a0"
+	for after, want := range map[int]int{-30: 0, -3: 0, 0: 1, 10: 1} {
+		d, s := newSplunkd(t)
+		d.rank = "a0"
+		d.alert(s, "groups", "Groups", find, after, map[string]any{"a0": "touch", "count": "3"})
+		if got, err := s.Alerts(t.Context(), []string{tok}); err != nil || len(got[tok]) != want {
+			t.Errorf("alert %d seconds after the event: %+v %v", after, got, err)
+		}
+	}
+}
+
+func TestSplunkTooManyAlertsIsNoSilence(t *testing.T) {
+	d, s := newSplunkd(t)
+	for i := range mostAlerts {
+		d.alert(s, fmt.Sprint(i), "Noise", "search index=main x=y", 10)
+	}
+	if _, err := s.Alerts(t.Context(), []string{tok}); err == nil || !strings.Contains(err.Error(), "could be missing") {
+		t.Error(err)
+	}
+}
+
+// A search that Splunk ended early has a part of the answer.
+func TestSplunkEndedEarly(t *testing.T) {
+	if bad([]message{{"INFO", "Search auto-finalized after time limit (30 seconds) reached."}}) == nil || bad([]message{{"INFO", "Your timerange was substituted"}}) != nil {
+		t.Error("the message of a search that ended early was not understood")
+	}
+}
+
+func TestSplunkSearchesThatCannotBeTried(t *testing.T) {
+	const find = "index=main a0=touch a1=marker"
+	d, s := newSplunkd(t)
+	s.alerts = "notable"
+	on := func(m map[string]any) map[string]any {
+		m["is_scheduled"], m["disabled"] = "1", "0"
+		if m["alert.track"] == nil {
+			m["alert.track"] = "1"
+		}
+		return m
+	}
+	d.saved["own time"] = on(map[string]any{"search": find + " earliest=-5m | stats count by a0"})
+	d.saved["nowhere"] = on(map[string]any{"search": find, "alert.track": "0", "actions": "email"})
+	d.saved["notable"] = on(map[string]any{"search": find, "alert.track": "0", "actions": "email, notable"})
+	d.saved["custom"] = on(map[string]any{"search": find, "alert_type": "custom", "alert_condition": "search count > 5"})
+	d.saved["fewer"] = on(map[string]any{"search": find, "alert_type": "number of events", "alert_comparator": "less than", "alert_threshold": "5"})
+	d.saved["always"] = on(map[string]any{"search": find, "alert_type": "always"})
+	d.saved["passed"] = on(map[string]any{"search": "index=main a1=other earliest=-5m"})
+	get := func(name string) *Rule {
+		r, err := s.Rule(t.Context(), name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	if get("own time").Untraceable == "" || !get("own time").LookbackUnknown {
+		t.Error("a search with its own time was taken for one that can be repeated")
+	}
+	if get("nowhere").Untraceable == "" || get("notable").Untraceable != "" {
+		t.Error("it is not told apart whether an alert can be seen from outside")
+	}
+	ev, err := s.Events(t.Context(), []string{tok})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, ok := range map[string]bool{"custom": false, "fewer": false, "passed": false, "always": true} {
+		m, err := s.Match(t.Context(), get(name), Attempt{Token: tok, Events: ev[tok]})
+		if m.OK != ok || !ok && !errors.Is(err, ErrCannot) {
+			t.Errorf("%s: %+v %v", name, m, err)
+		}
+	}
+}
+
+// One event with a wrong date in the future must not look like contact for ever.
+func TestSplunkContactInTheFuture(t *testing.T) {
+	d, s := newSplunkd(t)
+	d.rows = func(string) []map[string]any {
+		return []map[string]any{{"host": "web-1", "lastTime": "4102444800", "recentTime": "1798137050"}}
+	}
+	if c, err := s.Heard(t.Context(), "web-1"); err != nil || c.Last.Unix() != 1798137050 {
+		t.Errorf("%+v %v", c, err)
+	}
+}
+
+// Nobody may take a change for harmless whose look-alike was never seen.
+func TestSplunkFixSaysWhatWasNotTried(t *testing.T) {
+	_, s := newSplunkd(t)
+	f := s.judge(t.Context(), &Rule{raw: map[string]any{"search": "index=main"}}, nil, Fix{}, []Named{{Name: "normal"}})
+	if !strings.Contains(f.Note, notTried) {
+		t.Errorf("%+v", f)
+	}
+}

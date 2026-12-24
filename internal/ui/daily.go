@@ -68,7 +68,7 @@ func (a *app) daily(context.Context, nothing) (any, error) {
 		out.Plan.Note = err.Error()
 	default:
 		out.Plan = plan
-		if out.Other = plan.Suite != "" && plan.Suite != a.store.suite; out.Other {
+		if out.Other = plan.Suite != "" && !plan.IsFor(a.store.suite); out.Other {
 			out.Plan.On = false
 		}
 	}
@@ -95,8 +95,8 @@ func (a *app) daily(context.Context, nothing) (any, error) {
 	out.Open, out.Undelivered = len(state.Problems), clean(state.Undelivered)
 	if !state.Last.IsZero() {
 		out.Last = state.Last.Format(time.RFC3339)
-		out.Late = out.Plan.On && a.now().Sub(state.Last) > 26*time.Hour
 	}
+	out.Late = out.Plan.On && state.Late(a.now())
 	return out, nil
 }
 
@@ -215,14 +215,14 @@ func (a *app) setDaily(_ context.Context, in dailyIn) (any, error) {
 	if err := a.planner().Set(a.o.Self[0], a.store.suite, in.At); err != nil && !errors.Is(err, daily.ErrNoPlan) {
 		return nil, err
 	}
-	return nothing{}, nil
+	return nothing{}, daily.Planned(a.store.dir(), a.now())
 }
 
 // dailyOff takes the plan back and forgets what was only kept for it.
 func (a *app) dailyOff(context.Context, nothing) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if p, err := a.planner().Look(); err == nil && p.Suite != "" && p.Suite != a.store.suite {
+	if p, err := a.planner().Look(); err == nil && p.Suite != "" && !p.IsFor(a.store.suite) {
 		return nil, errors.New("this computer checks other settings each day: " + clean(p.Suite))
 	}
 	return nothing{}, errors.Join(a.planner().Off(), daily.Secrets{}.Save(a.store.dir()))

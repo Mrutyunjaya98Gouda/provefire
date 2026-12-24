@@ -3,6 +3,7 @@ package daily
 import (
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -48,6 +49,16 @@ func checkPlan(at string, paths ...string) error {
 		}
 	}
 	return nil
+}
+
+// IsFor tells whether the plan checks this suite, whatever way leads to the file.
+func (p Plan) IsFor(suite string) bool {
+	if p.Suite == suite {
+		return true
+	}
+	a, err1 := os.Stat(p.Suite)
+	b, err2 := os.Stat(suite)
+	return err1 == nil && err2 == nil && os.SameFile(a, b)
 }
 
 // CronLine is for systems on which ProveFire cannot plan the start itself.

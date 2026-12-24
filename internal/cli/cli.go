@@ -484,9 +484,7 @@ func (e Env) daily(ctx context.Context, args []string) (int, error) {
 		return check.ExitUsage, err
 	}
 	folder := filepath.Dir(p)
-	if _, err := daily.LoadSecrets(folder); err != nil {
-		return check.ExitUsage, err
-	}
+	_, secretErr := daily.LoadSecrets(folder)
 	send := func(ctx context.Context, m notify.Message) error {
 		if su.Notify == nil {
 			fmt.Fprintf(e.Out, "%s\n%s\n", m.Subject, strings.Join(m.Lines, "\n"))
@@ -498,7 +496,10 @@ func (e Env) daily(ctx context.Context, args []string) (int, error) {
 		if su.Notify == nil {
 			return check.ExitUsage, errors.New("the suite has no notify section")
 		}
-		return 0, send(ctx, daily.TryMessage)
+		if err := errors.Join(secretErr, send(ctx, daily.TryMessage)); err != nil {
+			return check.ExitInconclusive, err
+		}
+		return 0, nil
 	}
 	o := daily.Options{Folder: folder, Now: time.Now, Send: send}
 	// The names of tests can only be known once the files are read.
@@ -508,6 +509,9 @@ func (e Env) daily(ctx context.Context, args []string) (int, error) {
 		o.Ends = sc.Expires.Time
 	}
 	o.Open = func() (*check.Runner, error) {
+		if secretErr != nil {
+			return nil, secretErr
+		}
 		r, err := e.load(p)
 		if err == nil {
 			name = title(r.Drills)
@@ -542,6 +546,19 @@ func (e Env) schedule(_ context.Context, args []string) (int, error) {
 	}
 	if p, err = filepath.Abs(p); err != nil {
 		return check.ExitUsage, err
+	}
+	// One account has one plan. That of another suite must not end by accident,
+	// because nobody would notice.
+	other := func() error {
+		if old, err := daily.Look(); err == nil && old.Suite != "" && !old.IsFor(p) {
+			return fmt.Errorf("another suite is checked every day: %s. To end that first: provefire schedule --off %s", old.Suite, old.Suite)
+		}
+		return nil
+	}
+	if *off || *at != "" {
+		if err := other(); err != nil {
+			return check.ExitUsage, err
+		}
 	}
 	if *off {
 		if err := daily.Off(); err != nil {
@@ -578,10 +595,16 @@ func (e Env) schedule(_ context.Context, args []string) (int, error) {
 		case err != nil:
 			return check.ExitInconclusive, err
 		}
+		if err := daily.Planned(filepath.Dir(p), time.Now()); err != nil {
+			return check.ExitInconclusive, err
+		}
 	}
 	plan, err := daily.Look()
 	if err != nil {
 		return check.ExitInconclusive, err
+	}
+	if err := other(); err != nil {
+		return check.ExitGaps, err
 	}
 	if !plan.On {
 		fmt.Fprintln(e.Out, strings.TrimSpace("No daily check is planned. "+plan.Note))

@@ -343,10 +343,10 @@ func isoDuration(s string) (time.Duration, error) {
 
 // Alerts reads the table SecurityAlert. An alert belongs to a test if it names
 // the test itself, or if the query of its rule finds an event of the test in
-// the time that the alert covers.
+// the time that the alert covers and had arrived when the alert was made.
 func (s *Sentinel) Alerts(ctx context.Context, tokens []string) (map[string][]Alert, error) {
 	now := time.Now()
-	rows, err := s.query(ctx, "SecurityAlert | order by TimeGenerated desc | take 1000", s.since.Add(-10*time.Minute), now.Add(time.Hour))
+	rows, err := s.query(ctx, "SecurityAlert | order by TimeGenerated desc | take "+itoa(mostAlerts), s.since.Add(-10*time.Minute), now.Add(time.Hour))
 	if err != nil {
 		return nil, err
 	}
@@ -359,6 +359,17 @@ func (s *Sentinel) Alerts(ctx context.Context, tokens []string) (map[string][]Al
 		return nil, err
 	}
 	seen := map[string]bool{}
+	var problem error
+	if len(rows) >= mostAlerts {
+		problem = fmt.Errorf("Sentinel has more than %d alerts of this time, so one of a test could be missing", mostAlerts)
+	}
+	came := map[string][2]time.Time{}
+	made := map[string]time.Time{} // when an alert was new
+	for _, r := range rows {
+		if at, id := kustoTime(r["TimeGenerated"]), str(r, "SystemAlertId"); !at.IsZero() && (made[id].IsZero() || at.Before(made[id])) {
+			made[id] = at
+		}
+	}
 	for _, r := range rows {
 		// Each change of an alert adds a row with the same id.
 		id := str(r, "SystemAlertId")
@@ -394,11 +405,46 @@ func (s *Sentinel) Alerts(ctx context.Context, tokens []string) (map[string][]Al
 		if err != nil {
 			return out, fmt.Errorf("the query of the rule %q failed: %w", a.RuleName, err)
 		}
+		at := made[id]
+		if id == "" {
+			at = a.Time
+		}
 		for t := range hits {
-			out[t] = append(out[t], a)
+			if _, ok := came[t]; !ok {
+				first, last, err := s.arrived(ctx, t)
+				if err != nil {
+					return out, err
+				}
+				came[t] = [2]time.Time{first, last}
+			}
+			first, last := came[t][0], came[t][1]
+			switch {
+			case at.IsZero() || first.IsZero() || !at.Before(first) && at.Before(last):
+				problem = cmp.Or(problem, fmt.Errorf("it cannot be told whether the event was there when %q raised an alert", a.RuleName))
+			case !at.Before(last):
+				out[t] = append(out[t], a)
+			}
+			// Otherwise something else set it off, before the event of the test came.
 		}
 	}
-	return out, nil
+	return out, problem
+}
+
+// arrived says when the events of a test came into the logs.
+func (s *Sentinel) arrived(ctx context.Context, token string) (first, last time.Time, err error) {
+	evs, err := s.Events(ctx, []string{token})
+	for _, e := range evs[token] {
+		if e.Ingested.IsZero() {
+			return time.Time{}, time.Time{}, err
+		}
+		if first.IsZero() || e.Ingested.Before(first) {
+			first = e.Ingested
+		}
+		if e.Ingested.After(last) {
+			last = e.Ingested
+		}
+	}
+	return first, last, err
 }
 
 // hits runs the query of a rule and tells which tokens its result names.
