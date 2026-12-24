@@ -61,7 +61,9 @@ func find(m Map, id string) Covered {
 }
 
 func TestCoverage(t *testing.T) {
-	at := func(id string, techniques ...string) *drill.Drill { return &drill.Drill{ID: id, Techniques: techniques} }
+	at := func(id string, techniques ...string) *drill.Drill {
+		return &drill.Drill{ID: id, Techniques: techniques}
+	}
 	drills := []*drill.Drill{at("works", "T1087.001"), at("misses", "T1087.002", "T1087.001"), at("unsure", "T1082"), at("new", "T1049"), at("quiet", "T1057"), at("strange", "T9999"),
 		{ID: "win", Platform: drill.Windows, Techniques: []string{"T1012"}}}
 	var checks []check.Check

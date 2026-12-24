@@ -205,7 +205,7 @@ func refuse(w http.ResponseWriter, code int, text string) {
 func static(demo bool) http.Handler {
 	// Not from the system's list, which can be wrong on Windows.
 	types := map[string]string{".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-		".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
+		".svg": "image/svg+xml", ".woff2": "font/woff2", ".json": "application/json", ".txt": "text/plain; charset=utf-8"}
 	// A request only chooses from this list. It never becomes a path.
 	pages := map[string][]byte{}
 	entries, _ := embedded.ReadDir("web")

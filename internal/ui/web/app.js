@@ -325,7 +325,7 @@ async function results(name) {
         before.length ? h("ul", null, before.map(([w, a, b]) => h("li", null, h("strong", null, w + ": "), a + " ", h("span.muted", null, "(" + b + ")")))) : h("p", null, "Nothing changed.")),
       h(".side.stack.tight", null, h("h2", null, "Earlier runs"), runList()))))];
 }
-const runList = () => h("ul", null, S.runs.slice(0, 8).map((x) => h("li", null, link("results/" + x.name, "", cap(when(x.started))), h(".muted", null, x.summary))));
+const runList = (count = 8) => h("ul", null, S.runs.slice(0, count).map((x) => h("li", null, link("results/" + x.name, "", cap(when(x.started))), h(".muted", null, x.summary))));
 const allTested = (rep) => rep.results.length > 0 && !rep.hosts.some((x) => x.error);
 
 // A file that is damaged must not hide the others or stop a new check.
@@ -462,6 +462,67 @@ async function watchReport(name) {
   return r;
 }
 
+// ---- history ----
+
+const MARK = { detected: ["ok", "tick"], quiet: ["ok", "tick"], missed: ["bad", "cross"], "false-alarm": ["bad", "cross"], inconclusive: ["unk", "ask"] };
+const markOf = (status) => (status ? (Object.hasOwn(MARK, status) ? MARK[status] : MARK.inconclusive) : ["off", ""]);
+const shortDay = (t) => new Date(t).toLocaleDateString("en-GB", { day: "numeric", month: "short" }).replace(" ", "\u00a0");
+
+async function past() {
+  if (!S.ready) return welcome();
+  const { runs, rows } = await api("GET", "history");
+  if (!runs.length) return ["History", field(h("h1", null, "History"), h("p.lead", null, "After a few runs, this page shows since when an alarm works, and when one stopped.")), body(h(".row", null, link("check", ".btn", "Run a check")))];
+  // The newest run is on the right, as in a calendar.
+  const shown = runs.slice(0, 10).map((r, i) => [r, i]).reverse(), at = new Map(runs.map((r) => [r.name, r.started]));
+  const now = (r) => r.cells.find(Boolean), mine = rows.filter((r) => r.current), broken = mine.filter((r) => markOf(now(r))[0] === "bad"), open = mine.filter((r) => markOf(now(r))[0] === "unk");
+  const since = (r) => {
+    const t = shortDay(at.get(r.since)), k = markOf(now(r))[0], late = !r.cells[0] && "Not in the newest run";
+    return h("span.result." + ({ ok: "detected", bad: "missed" }[k] || "inconclusive"), null, { ok: "Works since ", bad: r.lookalike ? "Goes off by mistake since " : "Not working since ", unk: "No clear answer since " }[k] + t, late && h("small", null, late));
+  };
+  const title = broken.length ? `${n(broken.length, "alarm")} ${broken.length === 1 ? "does" : "do"} not work` : open.length ? `${n(open.length, "alarm")} ${open.length === 1 ? "has" : "have"} no clear answer` : mine.length ? "All tested alarms worked last time" : "None of these alarms is tested any more";
+  const lane = (r) => h("li.lane", null, h("span", null, h("b", null, labelOf(r)), h("small", null, r.target)),
+    h(".past", { role: "img", "aria-label": shown.map(([x, i]) => shortDay(x.started) + ": " + (r.cells[i] ? labelFor(r.cells[i]).toLowerCase() : "not tested")).join(". ") }, shown.map(([, i]) => { const [c, sign] = markOf(r.cells[i]); return h("span.stop." + c, null, h("i", null, sign && icon(sign))); })), since(r));
+  const old = rows.filter((r) => !r.current), damaged = runs.filter((r) => !r.readable);
+  return ["History", field(h("h1", null, title), h("p.lead", null, `The last ${n(shown.length, "run")}, the newest on the right. A mark shows what one alarm did in one run.`),
+    h("div.board", null, h(".lane.head", { "aria-hidden": "true" }, h("span", null, "Alarm"), h(".past", null, shown.map(([r], i) => h("span", null, (i === 0 || i === shown.length - 1 || shown.length < 6) && shortDay(r.started)))), h("span", null, "Now")), h("ul", null, mine.map(lane)))),
+  body(h(".split", null, h(".stack", null,
+    h("h2", null, "What the marks mean"), h("ul.key", null, [["ok", "The alarm worked"], ["bad", "It did not work, or went off by mistake"], ["unk", "No clear answer, which never counts as working"], ["off", "Not tested in this run"]].map(([c, text]) => h("li", null, h("span.stop." + c, { "aria-hidden": "true" }, h("i", null, EYE[c] && icon(EYE[c]))), text))),
+    damaged.length > 0 && h(".alert", null, h("p", null, `${n(damaged.length, "result")} cannot be read and ${damaged.length === 1 ? "is" : "are"} left out: ${damaged.map((r) => when(r.started)).join("; ")}.`)),
+    old.length > 0 && h("details", null, h("summary", null, `${n(old.length, "alarm")} not tested any more`), h("ul.list", null, old.map((r) => h("li.item", null, h("div", null, h("b", null, labelOf(r)), h(".muted", null, r.target)), h("span.badge", null, `${labelFor(now(r))}, ${shortDay(at.get(r.since))}`)))))),
+  h("aside.side.stack.tight", null, h("h2", null, "All runs"), runList(S.runs.length))))];
+}
+
+// ---- coverage ----
+
+const TACTIC = { "initial-access": "Getting in", execution: "Running programs", persistence: "Staying in", "privilege-escalation": "Getting more rights", stealth: "Hiding", "defense-impairment": "Weakening the defense", "credential-access": "Stealing passwords", discovery: "Looking around",
+  "lateral-movement": "Moving to other computers", collection: "Collecting data", "command-and-control": "Remote control", exfiltration: "Taking data out", impact: "Causing damage" };
+// For each state: its mark, its name, and what it means.
+const COVER = { missing: ["stop-it", "Alarm did not work", "The last test of this method raised no alarm."], unclear: ["ask", "No clear answer", "The last test did not show whether the alarm works."],
+  working: ["yes", "Alarm works", "Each test that you have for it raised its alarm."], ready: ["", "Not run yet", "There is a test, but it has not run with the present alarm."], none: ["", "No test", "Nothing is known about it."] };
+const coverOf = (t) => (Object.hasOwn(COVER, t.state) ? t.state : "unclear");
+
+async function coverage() {
+  if (!S.ready) return welcome();
+  const m = await api("GET", "coverage"), names = [...new Set(S.machines.map((x) => ({ windows: "Windows", linux: "Linux" }[x.system] || "Linux")))].join(" and ");
+  const once = new Map(m.tactics.flatMap((c) => c.techniques).map((t) => [t.id, t]));
+  const row = (c) => {
+    const count = (s) => c.techniques.filter((t) => coverOf(t) === s).length, sorted = Object.keys(COVER).sort((a, b) => (a === "working" ? -1 : b === "working" ? 1 : 0)).flatMap((s) => c.techniques.filter((t) => coverOf(t) === s));
+    const text = Object.keys(COVER).filter((s) => count(s)).map((s) => `${COVER[s][1]}: ${count(s)}`).join(", ");
+    return h("li.lane.cover", null, h("span", null, h("b", null, TACTIC[c.short] || c.name), h("small", null, c.name)), h(".tiles", { role: "img", "aria-label": text }, sorted.map((t) => h("i." + coverOf(t)))), h("span.result.inconclusive", null, `${count("working")} of ${c.techniques.length}`));
+  };
+  const group = (s) => { const all = [...once.values()].filter((t) => coverOf(t) === s); return all.length > 0 && h("section.stack", null, h("h2", null, `${COVER[s][1]} (${all.length})`), h("p", null, COVER[s][2]),
+    h("ul.list", null, all.map((t) => h("li.item", null, h("div", null, h("b", null, t.name), h(".muted", null, t.id + ". Tested with: " + (t.tests || []).map((id) => titleOf(id)).join(", "))), t.newest && h("span.muted", null, shortDay(t.newest)))))); };
+  const some = m.working + m.missing + m.unclear + m.ready > 0;
+  return ["Coverage", field(h("h1", null, m.working ? `Working alarms for ${m.working} of ${m.total} attack methods` : "No attack method has a proven alarm yet"),
+    h("p.lead", null, `Every square is a method that attackers are known to use against ${names} computers, from the public list MITRE ATT&CK. Nobody needs to fill the whole map.`),
+    h("ul.key", null, ["working", "missing", "unclear", "ready", "none"].map((s) => h("li", null, h("span.tiles", { "aria-hidden": "true" }, h("i." + s)), COVER[s][1]))),
+    h("div.board", null, h(".lane.head", { "aria-hidden": "true" }, h("span", null, "What attackers want"), h("span", null, "Methods"), h("span", null, "Alarm works")), h("ul", null, m.tactics.map(row)))),
+  body(h(".split", null, h(".stack", null, some ? ["missing", "unclear", "working", "ready"].map(group) : h("p", null, "Add tests to fill this map. ", link("tests", "", "Go to the tests")),
+    h("details", null, h("summary", null, "Methods without a test"), h(".stack", null, m.tactics.map((c) => h(".stack.tight", null, h("h3", null, TACTIC[c.short] || c.name), h("p", null, c.techniques.filter((t) => t.state === "none").map((t) => `${t.name} (${t.id})`).join(", ") || "None"))))),
+    m.outside.length > 0 && h("p.muted", null, "These numbers in your tests are not in this list: " + m.outside.join(", "))),
+  h("aside.side.stack.tight", null, h("h2", null, "How to read this"), h("p", null, "A method can be used in many ways. A working alarm means that your tests of it were noticed, not that every way would be."), h("p", null, "One method can serve several goals, so it can appear in several rows."), h("p", null, `List: MITRE ATT&CK ${m.version}, without the variants of each method.`))))];
+}
+
 // ---- running a check ----
 
 let progress = null;
@@ -548,12 +609,17 @@ const TEST_STATE = { approved: ["yes", "Approved"], waiting: ["ask", "Needs your
 function tests() {
   if (!S.ready) return welcome();
   const open = S.tests.filter((t) => t.state === "waiting" || t.state === "changed");
-  const fetch = busy("Get the basic tests", open.length || S.tests.length ? ".quiet" : "", async () => { const r = await api("POST", "pack", {}); await load(); say(n(r.added, "test") + " added"); await show(); });
+  const pack = (p, i) => {
+    const get = busy(p.missing < p.total ? `Get the other ${p.missing}` : `Get ${n(p.total, "test")}`, i || S.tests.length ? ".quiet" : "", async () => { const r = await api("POST", "pack", { pack: p.id }); await load(); say(n(r.added, "test") + " added"); await show(); });
+    return h("li.item", null, h("div", null, h("h3", null, p.title), h("p", null, p.about), !p.tried && h("p.muted", null, "Not tried in ProveFire's own lab yet."), get[1]), p.missing ? get[0] : h("span.badge.yes", null, "Added"));
+  };
+  const packs = (S.packs || []).filter((p) => p.fits), other = (S.packs || []).filter((p) => !p.fits);
   return ["Tests", field(h("h1", null, "Tests"), h("p.lead", null, "A test runs only after you have read it and approved it. If its file changes later, the approval no longer counts.")),
-    body(h(".stack", null, S.pack_missing > 0 && h(".alert.plain.stack", null, h("h3", null, "Basic tests"), h("p", null, `${S.pack_missing} tests that only read information, from the public library Atomic Red Team. ProveFire downloads them from GitHub and checks that they are exactly the known ones. Nothing runs, and each one still needs your approval.`), h(".row", null, fetch[0]), fetch[1]),
-      open.length > 0 && h(".row", null, h("p", null, h("strong", null, `${n(open.length, "test")} ${open.length === 1 ? "waits" : "wait"} for your approval.`)), link("test/" + open[0].id, ".btn", "Read the first one")),
+    body(h(".stack", null, open.length > 0 && h(".row", null, h("p", null, h("strong", null, `${n(open.length, "test")} ${open.length === 1 ? "waits" : "wait"} for your approval.`)), link("test/" + open[0].id, ".btn", "Read the first one")),
       S.tests.length ? h("h2", null, "Your tests") : null, S.tests.length ? h("ul.list", null, S.tests.map((t) => h("li.item", null, h("div", null, h("h3", null, link("test/" + t.id, "", t.title)), h("p.muted", null, t.rule ? "Should set off: " + (t.rule_name || t.rule) : "No alarm chosen yet")),
-        h("span.badge." + TEST_STATE[t.state][0], null, TEST_STATE[t.state][1]), t.state === "approved" && !t.rule ? link("test/" + t.id, "", "Choose the alarm") : null))) : h("p", null, "There are no tests yet.")))];
+        h("span.badge." + TEST_STATE[t.state][0], null, TEST_STATE[t.state][1]), t.state === "approved" && !t.rule ? link("test/" + t.id, "", "Choose the alarm") : null))) : h("p", null, "There are no tests yet."),
+      h("h2", null, "Get more tests"), h("p", null, "Harmless tests from the public library Atomic Red Team. ProveFire downloads them from GitHub and checks that they are exactly the known ones. Nothing runs, and each one still needs your approval."), h("ul.list", null, packs.map(pack)),
+      other.length > 0 && h("p.muted", null, `There are ${other.reduce((k, p) => k + p.total, 0)} more for ${other[0].system === "windows" ? "Windows" : "Linux"}. They appear here once the setup has such a computer.`)))];
 }
 
 function test(id) {
@@ -571,7 +637,7 @@ function test(id) {
       t.state === "approved" ? h(".stack", null, h(".row", null, h("span.badge.yes", null, "Approved"), next && link("test/" + next.id, "", "Read the next test"), h("span.push", null, revoke[0])), revoke[1])
         : t.state !== "blocked" && h(".stack", null, h(".row", null, approve[0], next && link("test/" + next.id, ".btn.quiet", "Not now, next test")), approve[1]),
       t.state === "approved" && chooseRule(t)),
-    h("aside.side.stack", null, h("h2", null, "Where it comes from"), h("p", null, t.why), h("p", null, h("strong", null, "Is it safe? "), t.safe), h("details", null, h("summary", null, "Fingerprint of the file"), h("p", null, "Your approval counts only for a file with this SHA-256:"), h("code", null, t.sha256)))))];
+    h("aside.side.stack", null, h("h2", null, "Where it runs"), h("p", null, t.system === "windows" ? "Only on Windows computers." : "Only on Linux computers."), h("h2", null, "Where it comes from"), h("p", null, t.why), h("p", null, h("strong", null, "Is it safe? "), t.safe), h("details", null, h("summary", null, "Fingerprint of the file"), h("p", null, "Your approval counts only for a file with this SHA-256:"), h("code", null, t.sha256)))))];
 }
 
 function chooseRule(t) {
@@ -750,8 +816,8 @@ function setup(step) {
 
 // ---- frame ------------------------------------------------------------------
 
-const PAGES = { results, run: alarm, blind, check, tests, test, permission, setup };
-const NAV = [["results", "Results"], ["check", "Run a check"], ["blind", "Blind spots"], ["tests", "Tests"], ["permission", "Permission"]];
+const PAGES = { results, run: alarm, blind, history: past, coverage, check, tests, test, permission, setup };
+const NAV = [["results", "Results"], ["check", "Run a check"], ["blind", "Blind spots"], ["history", "History"], ["coverage", "Coverage"], ["tests", "Tests"], ["permission", "Permission"]];
 const load = async () => { S = await api("GET", "state"); };
 
 let turn = 0, lastPage = "";

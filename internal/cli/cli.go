@@ -31,6 +31,7 @@ import (
 const usage = `ProveFire checks whether your security alerts really go off.
 
   provefire lint PATH...               check drill files and print their sha256
+  provefire tests [GROUP FOLDER]       list the known groups of tests, or download one, run nothing
   provefire import-atomic ATOMICS OUT GUID...   make drills from Atomic Red Team, run nothing
   provefire doctor SUITE               check permission, machines, SIEM and rules, run no drill
   provefire plan SUITE                 show every command, run nothing
@@ -72,7 +73,7 @@ func Main(e Env) int {
 	defer stop()
 	commands := map[string]func(context.Context, []string) (int, error){
 		"lint": e.lint, "doctor": e.doctor, "plan": e.plan, "run": e.run, "diff": e.diff, "cleanup": e.cleanup, "agent": e.agent,
-		"import-atomic": e.importAtomic, "ui": e.ui, "blind-spots": e.blindSpots,
+		"import-atomic": e.importAtomic, "tests": e.tests, "ui": e.ui, "blind-spots": e.blindSpots,
 		// Not in the help: it does the harmless work of "blind-spots".
 		"activity": func(_ context.Context, args []string) (int, error) {
 			if err := activity.Main(args, e.Getenv(agent.TokenEnv)); err != nil {
@@ -163,6 +164,47 @@ func (e Env) importAtomic(_ context.Context, args []string) (int, error) {
 	return code, nil
 }
 
+// tests lists the groups of known tests, or downloads one of them.
+func (e Env) tests(ctx context.Context, args []string) (int, error) {
+	if len(args) == 0 {
+		for _, p := range atomic.Packs {
+			note := ""
+			if !p.Tried {
+				note = " Not tried in the lab of ProveFire yet."
+			}
+			fmt.Fprintf(e.Out, "%-20s %2d tests for %s. %s%s\n", p.ID, len(p.Tests), p.System, p.About, note)
+		}
+		return 0, nil
+	}
+	if len(args) != 2 {
+		return check.ExitUsage, errors.New("tests needs a group and a folder, or nothing to see the groups")
+	}
+	p, ok := atomic.FindPack(args[0])
+	if !ok {
+		return check.ExitUsage, fmt.Errorf("there is no group %q", args[0])
+	}
+	if err := os.MkdirAll(args[1], 0o700); err != nil {
+		return check.ExitUsage, err
+	}
+	for _, b := range p.Tests {
+		id, data, err := b.Fetch(ctx, atomic.Source)
+		if err != nil {
+			return check.ExitInconclusive, fmt.Errorf("%q could not be fetched: %w", b.Title, err)
+		}
+		path := filepath.Join(args[1], id+".yaml")
+		if _, err := os.Lstat(path); err == nil {
+			fmt.Fprintf(e.Out, "is there  %s\n", path)
+			continue
+		}
+		if err := report.WriteFile(path, func(w io.Writer) error { _, err := w.Write(data); return err }); err != nil {
+			return check.ExitInconclusive, err
+		}
+		fmt.Fprintf(e.Out, "written   %s  sha256 %s\n", path, b.SHA256)
+	}
+	fmt.Fprintln(e.Out, "Nothing ran. Read each file, then add its sha256 to the scope to approve it.")
+	return 0, nil
+}
+
 func (e Env) load(path string) (*check.Runner, error) { return e.open(path, false) }
 
 // open reads the settings. A draft may lack checks.
@@ -221,14 +263,14 @@ func (e Env) plan(_ context.Context, args []string) (int, error) {
 		return check.ExitUsage, err
 	}
 	for _, c := range r.Suite.Checks {
-		on := c.Targets
-		if len(on) == 0 {
-			for _, t := range r.Suite.Targets {
-				on = append(on, t.Name)
-			}
-		}
 		for _, d := range r.Drills {
 			if d.ID == c.Drill {
+				var on []string
+				for _, t := range r.Suite.Targets {
+					if c.Applies(t, d) {
+						on = append(on, t.Name)
+					}
+				}
 				fmt.Fprintf(e.Out, "%s, on %s, expecting rule %s\n  risk: %s\n  why it is safe: %s\n", report.Clean(d.Name),
 					strings.Join(on, ", "), report.Clean(c.Rule), d.Risk, report.Clean(d.Safe))
 				e.planVariants("attack", d.Attack)
