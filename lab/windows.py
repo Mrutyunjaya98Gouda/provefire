@@ -148,7 +148,7 @@ class Suite:
         (self.folder / "suite.yaml").write_text(text)
         out = self.folder / "result.json"
         out.unlink(missing_ok=True)
-        p = sh(str(TOOL), command, "-o", f"json={out}", str(self.folder / "suite.yaml"), env=self.env, check=False)
+        p = sh(str(TOOL), command, *(["-json", str(out)] if command == "blind-spots" else ["-o", f"json={out}"]), str(self.folder / "suite.yaml"), env=self.env, check=False)
         if not out.exists():
             raise SystemExit(p.stdout + p.stderr)
         return json.loads(out.read_text(encoding="utf-8"))
