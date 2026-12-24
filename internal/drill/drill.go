@@ -4,6 +4,7 @@ package drill
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -33,17 +34,20 @@ var risks = []string{"read-only", "workspace", "system-file"}
 
 // Drill is one attack technique.
 type Drill struct {
-	Schema     int       `yaml:"schema" json:"schema"`
-	ID         string    `yaml:"id" json:"id"`
-	Name       string    `yaml:"name" json:"name"`
-	Techniques []string  `yaml:"techniques" json:"techniques"`
-	Tactic     string    `yaml:"tactic" json:"tactic"`
-	Risk       string    `yaml:"risk" json:"risk"`
-	NeedsRoot  bool      `yaml:"needs_root" json:"needs_root,omitempty"`
-	Why        string    `yaml:"why" json:"why"`
-	Safe       string    `yaml:"safe" json:"safe"`
-	Attack     []Variant `yaml:"attack" json:"attack"`
-	Lookalike  []Variant `yaml:"lookalike" json:"lookalike,omitempty"`
+	Schema     int      `yaml:"schema" json:"schema"`
+	ID         string   `yaml:"id" json:"id"`
+	Name       string   `yaml:"name" json:"name"`
+	Techniques []string `yaml:"techniques" json:"techniques"`
+	Tactic     string   `yaml:"tactic" json:"tactic"`
+	Risk       string   `yaml:"risk" json:"risk"`
+	NeedsRoot  bool     `yaml:"needs_root" json:"needs_root,omitempty"`
+	// Platform is the system that the commands are for: "linux", which is also
+	// meant if it is missing, or "windows".
+	Platform  string    `yaml:"platform" json:"platform,omitempty"`
+	Why       string    `yaml:"why" json:"why"`
+	Safe      string    `yaml:"safe" json:"safe"`
+	Attack    []Variant `yaml:"attack" json:"attack"`
+	Lookalike []Variant `yaml:"lookalike" json:"lookalike,omitempty"`
 
 	// Digest is the SHA-256 of the file. Builtin is set for drills that are
 	// part of the program.
@@ -52,6 +56,15 @@ type Drill struct {
 	// Source is the text of the file.
 	Source []byte `yaml:"-" json:"-"`
 }
+
+// The systems that can be tested.
+const (
+	Linux   = "linux"
+	Windows = "windows"
+)
+
+// System is the system that the commands are for.
+func (d *Drill) System() string { return cmp.Or(d.Platform, Linux) }
 
 // Variant is one way to perform the technique.
 type Variant struct {
@@ -111,6 +124,7 @@ var (
 	envPattern       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 	addressPattern   = regexp.MustCompile(`\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b`)
 	urlPattern       = regexp.MustCompile(`(?i)\b(?:https?|ftp|tcp|udp|ssh|stratum\+tcp)://([^/\s:'"]+)`)
+	sharePattern     = regexp.MustCompile(`(?:^|[\s'"=(,])(?:\\\\|//)([A-Za-z0-9][^\\/\s'"]*)[\\/]`)
 	devTCPPattern    = regexp.MustCompile(`/dev/(?:tcp|udp)/([^/\s'"]+)`)
 )
 
@@ -170,6 +184,9 @@ func (d *Drill) Check() error {
 	if !slices.Contains(risks, d.Risk) {
 		bad("risk must be one of %s", strings.Join(risks, ", "))
 	}
+	if s := d.System(); s != Linux && s != Windows {
+		bad("platform must be linux or windows")
+	}
 	if len(d.Attack) == 0 {
 		bad("attack needs at least one entry")
 	}
@@ -222,6 +239,9 @@ func (d *Drill) checkVariant(kind string, v Variant, seen map[string]bool) []err
 		if d.Risk != "system-file" {
 			bad("creates needs risk: system-file")
 		}
+		if d.System() != Linux {
+			bad("creates is only for Linux")
+		}
 		if err := CheckCreate(strings.ReplaceAll(c, "{token}", "pf0"), "pf0"); err != nil {
 			bad("%v", err)
 		}
@@ -240,7 +260,14 @@ func (d *Drill) checkVariant(kind string, v Variant, seen map[string]bool) []err
 				bad("unknown placeholder %s", p)
 			}
 		}
-		for _, h := range hosts(a) {
+		found := hosts(a)
+		if d.System() == Windows {
+			// \\name\share is a folder of another computer.
+			for _, m := range sharePattern.FindAllStringSubmatch(a, -1) {
+				found = append(found, m[1])
+			}
+		}
+		for _, h := range found {
 			if h == metadataAddress && goesToLoopback(v.Run) {
 				continue
 			}
