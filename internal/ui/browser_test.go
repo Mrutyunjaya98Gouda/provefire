@@ -114,6 +114,11 @@ func (c *chrome) call(session, method string, params, into any) {
 		if m.ID != c.id {
 			continue
 		}
+		// The page is just being replaced by the next one. It has no answer yet,
+		// and eval returns "<nil>".
+		if m.Error != nil && method == "Runtime.evaluate" && strings.Contains(m.Error.Message, "navigated or closed") {
+			return
+		}
 		if m.Error != nil {
 			c.t.Fatalf("%s: %s", method, m.Error.Message)
 		}
