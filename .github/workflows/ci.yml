@@ -1,0 +1,61 @@
+name: CI
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_call:
+permissions: {contents: read}
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      # The go command fetches the exact version that go.mod names. The gofmt in
+      # PATH can be an older one of the runner, which formats differently.
+      - run: test -z "$("$(go env GOROOT)/bin/gofmt" -l .)" && go vet ./...
+      - run: go test -race ./...
+      - name: The same tests as root
+        run: sudo env "PATH=$PATH" go test ./...
+      - name: Fuzz everything that reads files
+        run: |
+          for t in drill/FuzzParse scope/FuzzParse check/FuzzParseSuite agent/FuzzSearchLog; do
+            go test "./internal/${t%/*}" -run '^$' -fuzz "^${t#*/}\$" -fuzztime 20s
+          done
+      - name: Known weaknesses in Go or in a dependency
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: The release files are the same when built twice
+        run: |
+          ./build.sh 0.0.0-ci && cp dist/SHA256SUMS /tmp/first
+          (cd dist && sha256sum -c SHA256SUMS)
+          ./build.sh 0.0.0-ci && diff <(grep linux /tmp/first) <(grep linux dist/SHA256SUMS)
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: go test -race ./...
+      - run: sudo env "PATH=$PATH" go test ./...
+  lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - name: Make room for the images of Elastic and Wazuh
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/hostedtoolcache/CodeQL
+          df -h /
+      - run: sudo apt-get update && sudo apt-get install -y auditd
+      - run: CGO_ENABLED=0 go build -o provefire ./cmd/provefire
+      - name: Name this machine in the scope
+        run: |
+          sed -i "s/hostname:.*/hostname: $(hostname)/" lab/scope.yaml
+      - run: sudo lab/ssh.sh
+      - run: sudo lab/up.sh
+      - run: sudo python3 lab/faults.py wazuh
+      - run: sudo python3 lab/faults.py elastic

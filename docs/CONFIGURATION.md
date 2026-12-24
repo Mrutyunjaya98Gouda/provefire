@@ -1,0 +1,113 @@
+# Configuration
+
+Three files, all YAML. Unknown names are errors, so a typing mistake cannot switch off a check. Working examples are in [`lab/`](../lab). Relative paths start at the folder of the suite.
+
+## Scope: the permission
+
+```yaml
+schema: 1
+owner: Example Ltd
+approved_by: Head of IT
+approved: 2026-12-23
+expires: 2027-03-31        # at most a year, the last day counts
+hosts:
+  - hostname: web-1        # as the machine reports it, no patterns
+    machine_id: 0f3c...    # optional, content of /etc/machine-id
+risk: [read-only, workspace]   # and system-file
+allow_root: false
+drills:                    # drills that are not part of ProveFire
+  - {id: my-drill, sha256: ...}   # from "provefire lint"
+```
+
+## Suite: what to test
+
+```yaml
+schema: 1
+scope: scope.yaml
+drills: [my-drills]
+targets:
+  - name: this-machine
+    host_log: /var/log/audit/audit.log
+  - name: web-1
+    agent: [ssh, -oBatchMode=yes, web-1, sudo, provefire, agent, --host-log, /var/log/audit/audit.log]
+siem:                      # exactly one
+  elastic:
+    elasticsearch: https://es.example:9200
+    kibana: https://kibana.example
+    space: default
+    events_index: logs-*,auditbeat-*
+    token_fields: [process.working_directory]   # optional
+    api_key_env: ELASTIC_API_KEY                # or user and password_env
+    tls: {ca_file: ca.pem}                      # or pin_sha256
+wait: 5m                   # longer than the interval of the slowest rule
+checks:
+  - {drill: my-drill, rule: my-rule-id, targets: [web-1]}
+delivery: {file: /var/log/ticket-system.jsonl}  # optional: the alert must also arrive here within "wait"
+known_gaps:                # accepted misses, until a day. A false alarm needs the name of its look-alike
+  - {drill: my-drill, variant: plain, reason: rule in work, until: 2027-01-31}
+```
+
+The program must be installed on each tested machine, in the same version. `agent` can be any command that starts it, for example `docker exec -i NAME provefire agent`. SSH and Docker were tested, kubectl was not.
+
+**Wazuh**
+
+```yaml
+  wazuh:
+    api: https://wazuh.example:55000
+    user: provefire
+    password_env: WAZUH_PASSWORD
+    tls: {pin_sha256: ...}
+    alerts: {command: [ssh, wazuh, cat, /var/ossec/logs/alerts/alerts.json]}   # or file
+    archives: {file: /var/ossec/logs/archives/archives.json}  # optional, needs logall_json
+```
+
+**Any program that writes JSON lines**
+
+```yaml
+  files:
+    alerts: {file: /var/log/falco.json}
+    events: {file: ...}    # optional
+    rule_field: rule
+    time_field: time
+```
+
+### Rights
+
+Give ProveFire its own account. For Elastic it reads events, alerts and rules, and runs rule previews. A preview writes to Elastic's separate preview index. These rights were tested with Elastic 9.2.3 in the space `default` ([`lab/faults.py`](../lab/faults.py), function `account`):
+
+| Right | What for |
+|---|---|
+| Index privilege `read` on your events index | Did the event arrive? |
+| `read` on `.alerts-security.alerts-default` | Is there an alert? |
+| Kibana: Security, `Read` | Is the rule there and switched on? |
+| `read` on `*preview.alerts-security.alerts-default*`, and Kibana: Security, `All` | Would the rule match? Kibana asks for `All` before it runs a preview. That right can also change rules |
+
+Without the last row ProveFire still finds alerts and most faults, and shows the steps "parsed" and "matched" as unknown.
+
+For Wazuh the account needs to read rules and the manager's configuration, and to use the rule test. The smallest role was not tested: the lab uses the account `wazuh` of the test image.
+
+## Drill
+
+See [`lab/placeholder/marker.yaml`](../lab/placeholder/marker.yaml). `{work}` is the private folder of the attempt and `{token}` its token.
+
+## Tests from Atomic Red Team
+
+```sh
+git clone --depth 1 https://github.com/redcanaryco/atomic-red-team
+provefire import-atomic atomic-red-team/atomics my-drills 486e88ea-4f56-470f-9b57-3f4d73f39133
+provefire lint my-drills
+```
+
+This writes one drill file for each GUID and runs nothing. Read the command in the file. To approve it, add the sha256 that `lint` prints to `drills` in the scope. If the file changes later, the approval no longer counts. A test is refused if it is not for Linux, or needs root, preparation, files of the library or a cleanup of its own. Atomic Red Team has its own licence (MIT) and is not part of ProveFire.
+
+## If something is wrong
+
+| You see | Look at |
+|---|---|
+| "nothing in the machine's own log" | Is the sensor running, and does it record this kind of event? |
+| "nothing in the SIEM", but the event is there | `token_fields`: the token must be in one of them |
+| "this account may not read all of ..." | The index privileges above |
+| "the manager only keeps alerts from level ..." | `log_alert_level` in Wazuh's `ossec.conf`, or the level of the rule |
+| "a clock or a time zone is wrong" | The time on the machine, and the ingest pipeline |
+| "an earlier run left something behind" | `provefire cleanup` on that machine, which lists what is left |
+| "the agent does not have this version of drill" | Install the same version on both sides |

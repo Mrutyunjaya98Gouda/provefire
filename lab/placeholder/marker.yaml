@@ -1,0 +1,13 @@
+schema: 1
+id: placeholder-marker
+name: Write a marker file
+techniques: [T1059]
+tactic: execution
+risk: workspace
+why: A placeholder that tests ProveFire itself. It is not an attack.
+safe: Writes one empty file into its own folder, which is removed afterwards.
+attack:
+  - {id: plain, change: none, run: [touch, marker]}
+  - {id: reordered, change: reordering, run: [touch, -c, marker]}
+lookalike:
+  - {id: other-file, run: [touch, notes]}

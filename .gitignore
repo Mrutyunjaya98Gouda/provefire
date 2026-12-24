@@ -1,0 +1,5 @@
+/provefire
+*.test
+/dist/
+lab/.env
+__pycache__/

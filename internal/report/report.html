@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<title>ProveFire report</title>
+<style>
+:root { color-scheme: light dark; --line: #8886; --bad: #b3261e; --good: #0b6e4f; --dim: #666; }
+@media (prefers-color-scheme: dark) { :root { --bad: #ffb4ab; --good: #7fd8b4; --dim: #aaa; } }
+body { font: 16px/1.5 system-ui, sans-serif; margin: 0 auto; max-width: 70rem; padding: 1.5rem 1rem; }
+h1 { font-size: 1.5rem; margin: 0; }
+.dim { color: var(--dim); }
+.result { border-top: 1px solid var(--line); padding: 1rem 0; }
+.result h2 { font-size: 1.05rem; margin: 0; overflow-wrap: anywhere; }
+.result p { margin: .25rem 0; overflow-wrap: anywhere; }
+.missed, .false-alarm { color: var(--bad); }
+.detected, .quiet { color: var(--good); }
+ol { display: flex; flex-wrap: wrap; gap: .35rem; list-style: none; margin: .5rem 0 0; padding: 0; }
+li { border: 1px solid var(--line); border-radius: 4px; font-size: .875rem; padding: .1rem .5rem; }
+li.broken { border-color: var(--bad); color: var(--bad); font-weight: 600; }
+li.unknown { border-style: dashed; color: var(--dim); }
+</style>
+</head>
+<body>
+<h1>{{.Summary}}</h1>
+<p class="dim">{{day .Report.Started}}. Approved by {{clean .Report.Approval}}. ProveFire {{clean .Report.Version}}.</p>
+{{range .Report.Hosts}}<p>{{clean .Target}}{{with .Hostname}} ({{clean .}}){{end}}{{with .ClockAhead}}, clock off by {{.}}{{end}}{{with .Error}}: {{clean .}}{{end}}</p>
+{{end}}
+{{range $r := .Report.Results}}<section class="result">
+<h2><span class="{{$r.Status}}">{{$r.Status}}</span> {{clean $r.Name}}, {{clean $r.Variant}}</h2>
+<p class="dim">{{clean $r.Target}}. Rule {{clean $r.Rule}}.{{range $r.Techniques}} {{.}}{{end}}</p>
+{{with reason $r}}<p>{{.}}</p>{{end}}
+{{if $r.Chain}}<ol aria-label="Steps of the alert">{{range $s := $.Chain}}{{$f := state $r $s}}<li class="{{$f.State}}">{{$s}}: {{$f.State}}</li>{{end}}</ol>{{end}}
+</section>
+{{end}}
+</body>
+</html>

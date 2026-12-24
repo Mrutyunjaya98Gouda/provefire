@@ -1,0 +1,10 @@
+schema: 1
+owner: The person who runs this lab
+approved_by: The person who runs this lab
+approved: 2026-12-23
+expires: 2027-12-23
+hosts:
+  - hostname: vm   # change this to the name of your machine
+risk: [workspace]
+drills:
+  - {id: placeholder-marker, sha256: 7e42c891285a4b881a3926ad748e7b177b8784e1547bc5c21897afddc689cdac}

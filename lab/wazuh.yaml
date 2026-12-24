@@ -1,0 +1,16 @@
+schema: 1
+scope: scope.yaml
+drills: [placeholder]
+targets:
+  - {name: this-machine, host_log: /var/log/audit/audit.log}
+siem:
+  wazuh:
+    api: https://127.0.0.1:55000
+    user: wazuh
+    password_env: WAZUH_PASSWORD
+    tls: {pin_sha256: "@PIN@"}
+    alerts: {command: [docker, exec, pf-wazuh, cat, /var/ossec/logs/alerts/alerts.json]}
+    archives: {command: [docker, exec, pf-wazuh, cat, /var/ossec/logs/archives/archives.json]}
+wait: 20s
+checks:
+  - {drill: placeholder-marker, rule: "80792"}

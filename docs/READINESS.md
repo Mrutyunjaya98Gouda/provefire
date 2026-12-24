@@ -1,0 +1,18 @@
+# Readiness
+
+**Beta.** State of 24 December 2026. A second Claude session, which had not built it, attacked it and found and fixed 21 faults. There has been no independent security review by people.
+
+| Gate | State | Evidence, or what is missing |
+|---|---|---|
+| 1. Function | Passed | Every feature in the README was run: [`lab/`](../lab), 12 tests from Atomic Red Team ([results](../lab/results-atomic.json)). What does not exist is listed under "What it does not do" |
+| 2. Security | Passed | [Threat model](../SECURITY.md), one test for each promise. Nearly all faults of the review have a test that failed before the fix |
+| 3. Safe defaults | Passed | Opens no port, needs a scope, secrets only from the environment, reports only for their owner |
+| 4. Tests | Open | Unit, failure, end-to-end and lab tests. Four fuzz tests cover the files and logs that it reads. Go measures statements, not branches, so the goal of 85 % of branches is not proven. Statements: 87 % in all, `agent` 85 %, `check` 90 %, `siem` 86 %, `scope` 89 %, `drill` 88 %, `cli` 83 % |
+| 5. Failure | Passed | Killed agent, lost connection, full disk, half-written input, SIEM that refuses, does not answer or answers only in part, agent that hangs |
+| 6. Build | Passed | One dependency, locked. `build.sh` gives the same bytes twice |
+| 7. CI | Open | Runs in the pull request: tests on x86-64 and ARM64, the lab on x86-64. Nothing has run on `main` |
+| 8. Supply chain | Open | Actions pinned, `govulncheck` in CI, SBOM and checksums from `build.sh`. CodeQL and provenance need a public repository |
+| 9. Operation | Open | JSON report, `doctor`, cleanup after a crash. There is no service to run. An upgrade was not tested |
+| 10. Performance | Passed | On a cloud machine with 4 cores: 9 ms for each attempt with cleanup. Searching 100 MB of audit log takes 0.12 s and 2 MB of memory (`go test ./internal/agent -run '^$' -bench .`). The wait for the alert decides the length of a run |
+| 11. Release | Open | `build.sh 0.1.0` was run, and the program worked in clean Debian 12 and Alpine 3 containers. The release workflow was never started, and nothing is published |
+| 12. Documentation | Passed | Quick start followed from a clean clone, configuration, diagram, limits, troubleshooting |

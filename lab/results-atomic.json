@@ -1,0 +1,384 @@
+{
+ "elastic": [
+  {
+   "name": "Device Driver Discovery (Linux)",
+   "techniques": [
+    "T1652"
+   ],
+   "rule": "pf-art-d57dfc9e",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/kmod"
+   ],
+   "command": "lsmod\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "Discover System Language with locale",
+   "techniques": [
+    "T1614.001"
+   ],
+   "rule": "pf-art-837d609b",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/locale"
+   ],
+   "command": "locale\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Enumerate users and groups",
+   "techniques": [
+    "T1087.001"
+   ],
+   "rule": "pf-art-e6f36545",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/groups",
+    "/usr/bin/id"
+   ],
+   "command": "groups\nid\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Examine password expiration policy - All Linux",
+   "techniques": [
+    "T1201"
+   ],
+   "rule": "pf-art-7c86c55c",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/cat"
+   ],
+   "command": "cat /etc/login.defs\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Hostname Discovery",
+   "techniques": [
+    "T1082"
+   ],
+   "rule": "pf-art-486e88ea",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/hostname"
+   ],
+   "command": "hostname\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Linux List Kernel Modules",
+   "techniques": [
+    "T1082"
+   ],
+   "rule": "pf-art-034fe21c",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/kmod",
+    "/usr/bin/grep"
+   ],
+   "command": "lsmod\nkmod list\ngrep vmw /proc/modules\n",
+   "exit": 2,
+   "cleaned": true
+  },
+  {
+   "name": "Permission Groups Discovery (Local)",
+   "techniques": [
+    "T1069.001"
+   ],
+   "rule": "pf-art-952931a4",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/groups",
+    "/usr/bin/id",
+    "/usr/bin/getent",
+    "/usr/bin/cat"
+   ],
+   "command": "if [ -x \"$(command -v dscacheutil)\" ]; then dscacheutil -q group; else echo \"dscacheutil is missing from the machine. skipping...\"; fi;\nif [ -x \"$(command -v dscl)\" ]; then dscl . -list /Groups; else echo \"dscl is missing from the machine. skipping...\"; fi;\nif [ -x \"$(command -v groups)\" ]; then groups; else echo \"groups is missing from the machine. skipping...\"; fi;\nif [ -x \"$(command -v id)\" ]; then id; else echo \"id is missing from the machine. skipping...\"; fi;\nif [ -x \"$(command -v getent)\" ]; then getent group; else echo \"getent is missing from the machine. skipping...\"; fi;\ncat /etc/group\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Security Software Discovery - ps (Linux)",
+   "techniques": [
+    "T1518.001"
+   ],
+   "rule": "pf-art-23b91cd2",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/ps",
+    "/usr/bin/grep"
+   ],
+   "command": "ps aux | egrep 'falcond|nessusd|cbagentd|td-agent|packetbeat|filebeat|auditbeat|osqueryd'\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "System Network Connections Discovery via ss or lsof (Linux/MacOS)",
+   "techniques": [
+    "T1049"
+   ],
+   "rule": "pf-art-bcf05343",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/lsof"
+   ],
+   "command": "if command -v ss >/dev/null 2>&1; then ss -antp 2>/dev/null || ss -ant; ss -aunp 2>/dev/null || true; else lsof -i -nP 2>/dev/null || true; fi\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "System Owner/User Discovery",
+   "techniques": [
+    "T1033"
+   ],
+   "rule": "pf-art-2a9b677d",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/users",
+    "/usr/bin/w",
+    "/usr/bin/who"
+   ],
+   "command": "users\nw\nwho\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "System Service Discovery - systemctl/service",
+   "techniques": [
+    "T1007"
+   ],
+   "rule": "pf-art-f4b26bce",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/uname",
+    "/usr/bin/systemctl"
+   ],
+   "command": "if [ \"$(uname)\" = 'FreeBSD' ]; then service -e; else systemctl --type=service; fi;\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "What shells are available",
+   "techniques": [
+    "T1059.004"
+   ],
+   "rule": "pf-art-bf23c7dc",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/cat"
+   ],
+   "command": "cat /etc/shells \n",
+   "exit": 0,
+   "cleaned": true
+  }
+ ],
+ "wazuh": [
+  {
+   "name": "Device Driver Discovery (Linux)",
+   "techniques": [
+    "T1652"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/kmod"
+   ],
+   "command": "lsmod\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "Discover System Language with locale",
+   "techniques": [
+    "T1614.001"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/locale"
+   ],
+   "command": "locale\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Enumerate users and groups",
+   "techniques": [
+    "T1087.001"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/groups",
+    "/usr/bin/id"
+   ],
+   "command": "groups\nid\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Examine password expiration policy - All Linux",
+   "techniques": [
+    "T1201"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/cat"
+   ],
+   "command": "cat /etc/login.defs\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Hostname Discovery",
+   "techniques": [
+    "T1082"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/hostname"
+   ],
+   "command": "hostname\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Linux List Kernel Modules",
+   "techniques": [
+    "T1082"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/kmod",
+    "/usr/bin/grep"
+   ],
+   "command": "lsmod\nkmod list\ngrep vmw /proc/modules\n",
+   "exit": 2,
+   "cleaned": true
+  },
+  {
+   "name": "Permission Groups Discovery (Local)",
+   "techniques": [
+    "T1069.001"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/groups",
+    "/usr/bin/id",
+    "/usr/bin/getent",
+    "/usr/bin/cat"
+   ],
+   "command": "if [ -x \"$(command -v dscacheutil)\" ]; then dscacheutil -q group; else echo \"dscacheutil is missing from the machine. skipping...\"; fi;\nif [ -x \"$(command -v dscl)\" ]; then dscl . -list /Groups; else echo \"dscl is missing from the machine. skipping...\"; fi;\nif [ -x \"$(command -v groups)\" ]; then groups; else echo \"groups is missing from the machine. skipping...\"; fi;\nif [ -x \"$(command -v id)\" ]; then id; else echo \"id is missing from the machine. skipping...\"; fi;\nif [ -x \"$(command -v getent)\" ]; then getent group; else echo \"getent is missing from the machine. skipping...\"; fi;\ncat /etc/group\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "Security Software Discovery - ps (Linux)",
+   "techniques": [
+    "T1518.001"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/ps",
+    "/usr/bin/grep"
+   ],
+   "command": "ps aux | egrep 'falcond|nessusd|cbagentd|td-agent|packetbeat|filebeat|auditbeat|osqueryd'\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "System Network Connections Discovery via ss or lsof (Linux/MacOS)",
+   "techniques": [
+    "T1049"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/lsof"
+   ],
+   "command": "if command -v ss >/dev/null 2>&1; then ss -antp 2>/dev/null || ss -ant; ss -aunp 2>/dev/null || true; else lsof -i -nP 2>/dev/null || true; fi\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "System Owner/User Discovery",
+   "techniques": [
+    "T1033"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/users",
+    "/usr/bin/w",
+    "/usr/bin/who"
+   ],
+   "command": "users\nw\nwho\n",
+   "exit": 0,
+   "cleaned": true
+  },
+  {
+   "name": "System Service Discovery - systemctl/service",
+   "techniques": [
+    "T1007"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/bash",
+    "/usr/bin/uname",
+    "/usr/bin/systemctl"
+   ],
+   "command": "if [ \"$(uname)\" = 'FreeBSD' ]; then service -e; else systemctl --type=service; fi;\n",
+   "exit": 1,
+   "cleaned": true
+  },
+  {
+   "name": "What shells are available",
+   "techniques": [
+    "T1059.004"
+   ],
+   "rule": "80792",
+   "status": "detected",
+   "programs": [
+    "/usr/bin/dash",
+    "/usr/bin/cat"
+   ],
+   "command": "cat /etc/shells \n",
+   "exit": 0,
+   "cleaned": true
+  }
+ ]
+}

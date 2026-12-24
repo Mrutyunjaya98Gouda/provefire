@@ -1,0 +1,217 @@
+package check
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
+)
+
+// Suite says what to test, where, and which alerts to expect.
+type Suite struct {
+	Schema  int      `yaml:"schema"`
+	Scope   string   `yaml:"scope"`
+	Drills  []string `yaml:"drills"`
+	Targets []Target `yaml:"targets"`
+	SIEM    struct {
+		Elastic *siem.ElasticConfig `yaml:"elastic"`
+		Wazuh   *siem.WazuhConfig   `yaml:"wazuh"`
+		Files   *FilesConfig        `yaml:"files"`
+	} `yaml:"siem"`
+	// Delivery is where alerts end up for people, as JSON lines.
+	Delivery  *siem.Lines    `yaml:"delivery"`
+	Wait      drill.Duration `yaml:"wait"`
+	Checks    []Check        `yaml:"checks"`
+	KnownGaps []Gap          `yaml:"known_gaps"`
+}
+
+// FilesConfig reads alerts of any program that writes JSON lines.
+type FilesConfig struct {
+	Alerts    siem.Lines `yaml:"alerts"`
+	Events    siem.Lines `yaml:"events"`
+	RuleField string     `yaml:"rule_field"`
+	TimeField string     `yaml:"time_field"`
+}
+
+// Target is one machine.
+type Target struct {
+	Name string `yaml:"name"`
+	// Agent is the command that starts the agent, for example through ssh.
+	// Without it the agent runs on this machine.
+	Agent []string `yaml:"agent"`
+	// HostLog is only for an agent on this machine. Elsewhere it belongs to
+	// the agent command.
+	HostLog string `yaml:"host_log"`
+}
+
+// Check expects one rule to notice one drill.
+type Check struct {
+	Drill   string   `yaml:"drill"`
+	Rule    string   `yaml:"rule"`
+	Targets []string `yaml:"targets"`
+}
+
+// Gap is a miss that somebody has accepted for a while.
+type Gap struct {
+	Drill   string     `yaml:"drill"`
+	Variant string     `yaml:"variant"`
+	Reason  string     `yaml:"reason"`
+	Until   scope.Date `yaml:"until"`
+}
+
+const (
+	defaultWait = 2 * time.Minute
+	maxWait     = 2 * time.Hour
+)
+
+var targetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+
+// LoadSuite reads a suite. Relative paths start at the folder of the file.
+func LoadSuite(path string) (*Suite, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
+	if err != nil {
+		return nil, err
+	}
+	s, err := ParseSuite(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	near := func(p *string) {
+		if *p != "" && !filepath.IsAbs(*p) {
+			*p = filepath.Join(filepath.Dir(path), *p)
+		}
+	}
+	near(&s.Scope)
+	for i := range s.Drills {
+		near(&s.Drills[i])
+	}
+	for i := range s.Targets {
+		near(&s.Targets[i].HostLog)
+	}
+	if s.Delivery != nil {
+		near(&s.Delivery.File)
+	}
+	if c := s.SIEM.Elastic; c != nil {
+		near(&c.TLS.CAFile)
+	}
+	if c := s.SIEM.Wazuh; c != nil {
+		near(&c.TLS.CAFile)
+		near(&c.Alerts.File)
+		near(&c.Archives.File)
+	}
+	if c := s.SIEM.Files; c != nil {
+		near(&c.Alerts.File)
+		near(&c.Events.File)
+	}
+	return s, nil
+}
+
+// ParseSuite reads and checks a suite.
+func ParseSuite(b []byte) (*Suite, error) {
+	var s Suite
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(&s); err != nil {
+		return nil, err
+	}
+	if err := dec.Decode(new(yaml.Node)); !errors.Is(err, io.EOF) {
+		return nil, errors.New("one file holds one suite")
+	}
+	var errs []error
+	bad := func(format string, a ...any) { errs = append(errs, fmt.Errorf(format, a...)) }
+	if s.Schema != 1 {
+		bad("schema must be 1")
+	}
+	if s.Scope == "" {
+		bad("scope is missing: the file with the permission to test")
+	}
+	if s.Wait == 0 {
+		s.Wait = drill.Duration(defaultWait)
+	}
+	if time.Duration(s.Wait) > maxWait {
+		bad("wait is longer than %s", maxWait)
+	}
+	n := 0
+	for _, set := range []bool{s.SIEM.Elastic != nil, s.SIEM.Wazuh != nil, s.SIEM.Files != nil} {
+		if set {
+			n++
+		}
+	}
+	if n != 1 {
+		bad("siem needs exactly one of elastic, wazuh and files")
+	}
+	var names []string
+	for _, t := range s.Targets {
+		if !targetName.MatchString(t.Name) || slices.Contains(names, t.Name) {
+			bad("target name %q is not valid or is used twice", t.Name)
+		}
+		if len(t.Agent) > 0 && t.HostLog != "" {
+			bad("target %q: give --host-log to the agent command instead of host_log", t.Name)
+		}
+		names = append(names, t.Name)
+	}
+	if len(s.Targets) == 0 {
+		bad("targets is empty")
+	}
+	if len(s.Checks) == 0 {
+		bad("checks is empty")
+	}
+	for i, c := range s.Checks {
+		if c.Drill == "" || c.Rule == "" {
+			bad("check %d needs a drill and a rule", i+1)
+		}
+		for _, t := range c.Targets {
+			if !slices.Contains(names, t) {
+				bad("check %d names the unknown target %q", i+1, t)
+			}
+		}
+	}
+	for _, t := range names {
+		if !slices.ContainsFunc(s.Checks, func(c Check) bool { return len(c.Targets) == 0 || slices.Contains(c.Targets, t) }) {
+			bad("no check is for the target %q, so it would not be tested", t)
+		}
+	}
+	for _, g := range s.KnownGaps {
+		if g.Drill == "" || g.Reason == "" || g.Until.IsZero() {
+			bad("a known gap needs drill, reason and until")
+		}
+	}
+	if len(errs) > 0 {
+		return nil, errors.Join(errs...)
+	}
+	return &s, nil
+}
+
+// Connect opens the SIEM of the suite.
+func (s *Suite) Connect(getenv func(string) string) (siem.SIEM, error) {
+	switch {
+	case s.SIEM.Elastic != nil:
+		return siem.NewElastic(*s.SIEM.Elastic, getenv)
+	case s.SIEM.Wazuh != nil:
+		return siem.NewWazuh(*s.SIEM.Wazuh, getenv)
+	}
+	f := s.SIEM.Files
+	if f.RuleField == "" {
+		f.RuleField = "rule"
+	}
+	if f.TimeField == "" {
+		f.TimeField = "time"
+	}
+	return siem.NewFiles(f.Alerts, f.Events, f.RuleField, f.TimeField)
+}
