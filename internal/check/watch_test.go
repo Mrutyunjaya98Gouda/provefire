@@ -84,7 +84,7 @@ func TestJudgeMachine(t *testing.T) {
 	} {
 		w := Watched{Before: c.before, After: c.after, Contact: c.contact}
 		for i, s := range c.kinds {
-			w.Kinds = append(w.Kinds, Kind{Kind: activity.Kinds[i], Name: activity.Drill(activity.Kinds[i]).Name, State: s})
+			w.Kinds = append(w.Kinds, Kind{Kind: activity.Kinds("linux")[i], Name: activity.Drill("linux", activity.Kinds("linux")[i]).Name, State: s})
 		}
 		w.judge()
 		if w.State != c.want || !strings.Contains(w.Detail, c.says) || w.Detail == "" {

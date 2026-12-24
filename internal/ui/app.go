@@ -246,7 +246,7 @@ func (a *app) state(context.Context, nothing) (any, error) {
 		}
 		st.Runs = append(st.Runs, runJSON{n, history.Time(n).Format(time.RFC3339), a.summaries[n]})
 	}
-	st.Activities = activities(f.scope)
+	st.Activities = activities(f.suite, f.scope)
 	if st.Watches, err = a.watches(); err != nil {
 		st.Problem = err.Error()
 	}

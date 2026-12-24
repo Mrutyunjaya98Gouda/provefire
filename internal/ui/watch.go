@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/activity"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/history"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
@@ -18,6 +20,7 @@ import (
 // whether it may run.
 type activityJSON struct {
 	ID        string `json:"id"`
+	System    string `json:"system"`
 	Title     string `json:"title"`
 	Safe      string `json:"safe"`
 	Why       string `json:"why"`
@@ -25,14 +28,20 @@ type activityJSON struct {
 	Reason    string `json:"reason"`
 }
 
-func activities(s *scope.Scope) []activityJSON {
+// activities lists the kinds for each system that the suite has.
+func activities(su *check.Suite, s *scope.Scope) []activityJSON {
 	out := []activityJSON{}
-	for _, d := range activity.All() {
-		x := activityJSON{ID: d.ID, Title: d.Name, Safe: d.Safe, Why: d.Why, Permitted: true}
-		if err := s.AllowDrill(d); err != nil {
-			x.Permitted, x.Reason = false, err.Error()
+	for _, system := range []string{drill.Linux, drill.Windows} {
+		if !slices.ContainsFunc(su.Targets, func(t check.Target) bool { return t.OS() == system }) {
+			continue
 		}
-		out = append(out, x)
+		for _, d := range activity.All(system) {
+			x := activityJSON{ID: d.ID, System: system, Title: d.Name, Safe: d.Safe, Why: d.Why, Permitted: true}
+			if err := s.AllowDrill(d); err != nil {
+				x.Permitted, x.Reason = false, err.Error()
+			}
+			out = append(out, x)
+		}
 	}
 	return out
 }
@@ -93,7 +102,7 @@ func (a *app) startWatch(_ context.Context, in watchIn) (any, error) {
 	now := &run{watch: true, cancel: cancel}
 	for _, t := range f.suite.Targets {
 		now.targets = append(now.targets, t.Name)
-		now.total += 3 + len(activity.Kinds)
+		now.total += 3 + len(activity.Kinds(t.OS()))
 	}
 	r := &check.Runner{Suite: f.suite, Scope: f.scope, SIEM: system, Self: a.o.Self, Version: a.o.Version, Poll: a.poll,
 		Log: func(string, ...any) { /* the page shows Notify instead */ }, Notify: a.follow(now)}

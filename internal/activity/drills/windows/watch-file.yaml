@@ -1,0 +1,11 @@
+schema: 1
+id: watch-file
+name: Create a file in a temporary folder
+platform: windows
+techniques: [T1562]
+tactic: defense-evasion
+risk: workspace
+why: Everyday activity, not an attack. It shows whether the sensor sees new files in the folders of an account, where intruders often put theirs.
+safe: Writes one empty file into its own folder, which is removed afterwards.
+attack:
+  - {id: plain, change: none, run: [provefire.exe, activity, file]}

@@ -374,7 +374,7 @@ function welcome() {
   h(".big", null, track({ status: "missed", diagnosis: { cause: "shipped" }, chain: { ran: { state: "ok" }, recorded: { state: "ok" } } }), h(".cols", null, STATIONS.map(([x]) => h("span", null, x)))))),
   body(h(".stack", null, h("h2", null, "What you need for the setup"), h("ul.list", null,
     [["Your alarm system", "Elastic Security or Wazuh, with an account that ProveFire may use. Your IT team can give you both."],
-      ["A Linux computer to test", "ProveFire can run on Windows, but the tested computers must run Linux for now."],
+      ["A computer to test", "With Linux or Windows. Windows computers need Sysmon, a free part of Microsoft's tools, or a sensor that notes the same."],
       ["Permission", "The name of the person who allows these tests, and the day on which that ends."]].map(([a, b]) => h("li.item", null, h("div", null, h("h3", null, a), h("p", null, b)))))))];
 }
 
@@ -451,12 +451,12 @@ async function blind(name) {
   const permitted = S.permission.state === "active", secretOK = !S.system.needs_secret || S.system.has_secret;
   const go = busy(`Look for blind spots on ${n(S.machines.length, "computer")}`, "", async () => { await api("POST", "blind-spots", { plan: S.plan }); await show(); });
   if (!permitted || !secretOK) go[0].disabled = true;
-  const acts = S.activities || [];
+  const acts = S.activities || [], mixed = new Set(acts.map((a) => a.system)).size > 1;
   const start = h("section.stack", null, h("h2", null, look ? "Look again" : "Before you start"),
     !permitted && h(".alert", { role: "alert" }, h("h3", null, "The permission is not valid today"), h("p", null, permissionText()), link("setup/3", "", "Write a new permission")),
     !secretOK && secretForm(),
     h("p", null, "ProveFire does a few harmless everyday things on each computer and looks whether the alarm system hears of them. It also reads which security programs run. It never stops or changes one."),
-    h("ul.list", null, acts.map((a) => h("li.item", null, h("div", null, h("b", null, a.title), h(".muted", null, a.safe)), h("span.badge" + (a.permitted ? ".yes" : ".ask"), null, a.permitted ? "Will be tried" : "Not permitted")))),
+    h("ul.list", null, acts.map((a) => h("li.item", null, h("div", null, h("b", null, a.title, mixed && (a.system === "windows" ? " (Windows)" : " (Linux)")), h(".muted", null, a.safe)), h("span.badge" + (a.permitted ? ".yes" : ".ask"), null, a.permitted ? "Will be tried" : "Not permitted")))),
     h("p.muted", null, `This takes up to ${seconds(S.wait_seconds)} for each computer.`), h(".row", null, go[0]), go[1]);
   const never = (rep?.not_tried || []).join(", ");
   const top = rep ? [h("h1", null, watchHeadline(rep)), h("p.lead", null, "This shows what your security software sees on each computer, and where it looks away."), h("p.note", null, `${cap(when(rep.started))}. Checked by permission of ${rep.approval}.`),
@@ -781,6 +781,7 @@ function radios(key, label, options) {
     return h("label", null, i, h("span", null, h("b", null, a), h("br"), h("span.muted", null, b)));
   })));
 }
+const LOGS = { linux: "/var/log/audit/audit.log", windows: "Microsoft-Windows-Sysmon/Operational" };
 const FIELDS = ["kind", "elasticsearch", "kibana", "index", "space", "login", "user", "api", "alerts_ssh", "ca_file", "pin", "owner", "approved_by", "until", "seen"];
 const settings = (more) => ({ ...Object.fromEntries(FIELDS.map((k) => [k, draft[k] || ""])), ...more });
 const ADDRESSES = ["elasticsearch", "kibana", "api", "ca_file"];
@@ -847,13 +848,17 @@ function setup(step) {
       to(2);
     }));
   } else if (draft.step === 2) {
-    intro = "Only Linux computers can be tested for now. ProveFire must be installed on each of them.";
+    intro = "Computers with Linux or Windows can be tested. ProveFire must be installed on each of them.";
     draft.where ||= "ssh";
+    draft.system ||= "linux";
+    const windows = draft.system === "windows";
     if (draft.machines.length) put(form, h("h2", null, "Computers in the setup"), h("ul.list", null, draft.machines.map((m, i) => h("li.item", null, h("div", null, h("h3", null, m.name), h("p.muted", null, m.ssh ? "Reached through " + m.ssh : "This computer")), h("span.badge" + (m.kept ? "" : ".yes"), null, m.kept ? "Already set up" : "Answers"),
       h("button.link", { type: "button", onclick: () => { draft.machines.splice(i, 1); void show(); } }, "Remove")))));
     const add = h("fieldset.stack", null, h("h2", null, draft.machines.length ? "Add another computer" : "Add a computer"), S.local && radios("where", "Where is it?", [["ssh", "Another computer", "Reached through SSH"], ["here", "This computer", ""]]));
     if (draft.where === "ssh" || !S.local) put(add, input("ssh", "SSH address", { placeholder: "provefire@files.example.com", optional: draft.machines.length > 0, help: "This computer must be able to sign in there with a key, without a password." }));
-    put(add, input("log", "Its activity log", { value: "/var/log/audit/audit.log", optional: true, help: "Lets ProveFire see whether the computer noted the test. The account needs the right to read it." }));
+    put(add, radios("system", "What runs on it?", [["linux", "Linux", ""], ["windows", "Windows", "Tested only in the lab so far"]]));
+    if (draft.log === LOGS[windows ? "linux" : "windows"]) draft.log = "";
+    put(add, input("log", "Its activity log", { value: LOGS[draft.system], optional: true, help: "Lets ProveFire see whether the computer noted the test. The account needs the right to read it." }));
     const go = busy("Check and add this computer", draft.machines.length ? ".quiet" : "", async () => {
       const here = S.local && draft.where === "here", r = await api("POST", "machine", { ssh: here ? "" : draft.ssh || "", log: draft.log || "" });
       if (draft.machines.some((m) => m.name === r.name)) throw new Error("A computer named " + r.name + " is already in the list.");
@@ -881,7 +886,7 @@ function setup(step) {
       h("dt", null, "Permission"), h("dd", null, `${draft.approved_by} for ${draft.owner}, until ${day(draft.until)}`),
       (draft.other_hosts || []).length > 0 && [h("dt", null, "Also permitted"), h("dd", null, draft.other_hosts.join(", ") + " (in the permission, but in no test here)")]),
     S.ready && h(".alert.plain", null, h("p", null, "This replaces the present setup. ProveFire keeps a copy of the old files. Your approved tests stay approved.")),
-    submit("Save the setup", async () => { await api("POST", "setup", settings({ machines: draft.machines.map(({ name, hostname, id, ssh, log, sensors, kept }) => ({ name, hostname, id, ssh, log, sensors: sensors || [], kept: Boolean(kept) })) })); await load(); draft.filled = false; draft.step = 1; draft.agreed = ""; say("Saved"); location.hash = "#/tests"; }));
+    submit("Save the setup", async () => { await api("POST", "setup", settings({ machines: draft.machines.map(({ name, hostname, id, system, ssh, log, sensors, kept }) => ({ name, hostname, id, system, ssh, log, sensors: sensors || [], kept: Boolean(kept) })) })); await load(); draft.filled = false; draft.step = 1; draft.agreed = ""; say("Saved"); location.hash = "#/tests"; }));
   }
   put(form, bad);
   return ["Setup: " + STEP_NAMES[draft.step - 1], field(h("h1", null, ["Connect your alarm system", "Add the computers to test", "Record the permission", "Check and save"][draft.step - 1]), h("p.lead", null, intro),

@@ -451,13 +451,19 @@ func ranFinding(r *agent.Result) Finding {
 	return Finding{State: OK}
 }
 
-var auditExe = regexp.MustCompile(`type=SYSCALL .*\bexe="([^"]+)"`)
+// The program in an event of Linux audit, and in Sysmon's event 1.
+var (
+	auditExe  = regexp.MustCompile(`type=SYSCALL .*\bexe="([^"]+)"`)
+	sysmonExe = regexp.MustCompile(`<EventID>1</EventID>.*<Data Name='Image'>([^<]+)</Data>`)
+)
 
 func programs(log []string) []string {
 	var out []string
 	for _, l := range log {
-		if m := auditExe.FindStringSubmatch(l); m != nil && !slices.Contains(out, m[1]) {
-			out = append(out, m[1])
+		for _, re := range []*regexp.Regexp{auditExe, sysmonExe} {
+			if m := re.FindStringSubmatch(l); m != nil && !slices.Contains(out, m[1]) {
+				out = append(out, m[1])
+			}
 		}
 	}
 	return out

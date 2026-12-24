@@ -17,6 +17,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
 )
@@ -52,6 +53,7 @@ type Machine struct {
 	Name     string `json:"name"`
 	Hostname string `json:"hostname"`
 	ID       string `json:"id"`
+	System   string `json:"system"`
 	SSH      string `json:"ssh"`
 	Log      string `json:"log"`
 	Kept     bool   `json:"kept"`
@@ -72,7 +74,9 @@ var (
 	// An address never begins with a dash, which ssh would take as an option.
 	sshAddress = regexp.MustCompile(`^(?:([A-Za-z0-9_][A-Za-z0-9_.-]{0,63})@)?([A-Za-z0-9][A-Za-z0-9.-]{0,252})(?::([0-9]{1,5}))?$`)
 	// ssh gives the command to a shell on the other side, so a path must be plain.
-	plainPath   = regexp.MustCompile(`^(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$`)
+	plainPath = regexp.MustCompile(`^(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$`)
+	// channelName is a part of the event log of Windows.
+	channelName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]*(/[A-Za-z0-9-]+)?$`)
 	machineName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 )
 
@@ -99,8 +103,8 @@ func agentCommand(address, log string) ([]string, error) {
 	}
 	c = append(c, "provefire", "agent", "--allow-custom")
 	if log != "" {
-		if !plainPath.MatchString(log) {
-			return nil, fmt.Errorf("%q is not a plain path such as /var/log/audit/audit.log", log)
+		if !plainPath.MatchString(log) && !channelName.MatchString(log) {
+			return nil, fmt.Errorf("%q is neither a plain path such as /var/log/audit/audit.log nor an event log such as Microsoft-Windows-Sysmon/Operational", log)
 		}
 		c = append(c, "--host-log", log)
 	}
@@ -232,7 +236,7 @@ func readSetup(f *files) Setup {
 		s.AlertsSSH = sshOf(c.Alerts.Command)
 	}
 	for _, t := range f.suite.Targets {
-		m := Machine{Name: t.Name, Kept: true, SSH: sshOf(t.Agent), Log: t.HostLog, Sensors: t.Sensors}
+		m := Machine{Name: t.Name, System: t.OS(), Kept: true, SSH: sshOf(t.Agent), Log: t.HostLog, Sensors: t.Sensors}
 		if len(t.Agent) > 0 && m.SSH == "" {
 			m.SSH = strings.Join(t.Agent, " ")
 		}
@@ -401,7 +405,7 @@ func (a *app) machine(ctx context.Context, in machineIn) (any, error) {
 	var err error
 	if in.SSH == "" {
 		if !a.o.Local {
-			return nil, errors.New("only Linux computers can be tested. Give the SSH address of one")
+			return nil, errors.New("only computers with Linux or Windows can be tested. Give the SSH address of one")
 		}
 		c = slices.Clone(a.o.Self)
 		if in.Log != "" {
@@ -424,7 +428,7 @@ func (a *app) machine(ctx context.Context, in machineIn) (any, error) {
 	if !machineName.MatchString(hello.Hostname) {
 		return nil, fmt.Errorf("the computer calls itself %q, which cannot be used as a name", hello.Hostname)
 	}
-	return Machine{Name: hello.Hostname, Hostname: hello.Hostname, ID: hello.MachineID, SSH: in.SSH, Log: in.Log, Sensors: sensors}, nil
+	return Machine{Name: hello.Hostname, Hostname: hello.Hostname, ID: hello.MachineID, System: hello.OS, SSH: in.SSH, Log: in.Log, Sensors: sensors}, nil
 }
 
 // setup writes the scope and the suite. Old versions of both are kept.
@@ -507,6 +511,11 @@ func (a *app) newSuite(root *yaml.Node, first bool, in Setup) error {
 		n := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}
 		if err := set(n, "name", m.Name); err != nil {
 			return err
+		}
+		if m.System == drill.Windows {
+			if err := set(n, "system", m.System); err != nil {
+				return err
+			}
 		}
 		if len(m.Sensors) > 0 {
 			if err := set(n, "sensors", m.Sensors); err != nil {

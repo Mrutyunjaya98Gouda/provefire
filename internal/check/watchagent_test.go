@@ -55,7 +55,7 @@ func TestAnswerForAnotherAttempt(t *testing.T) {
 	} {
 		s := scripted(t, `printf '%s\n' '`+reply+`'`)
 		k := Kind{Kind: activity.Program, token: newToken()}
-		(&Runner{}).attempt(context.Background(), s, &k)
+		(&Runner{}).attempt(context.Background(), s, &k, activity.Drill("linux", activity.Program))
 		if k.ran() {
 			t.Errorf("%s was taken as an attempt", name)
 		}

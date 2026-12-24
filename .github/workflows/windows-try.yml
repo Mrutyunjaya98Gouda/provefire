@@ -1,0 +1,24 @@
+name: Windows try (temporary)
+on:
+  push: {branches: [claude/project-thread-unrceu]}
+permissions: {contents: read}
+jobs:
+  tests:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: {go-version-file: go.mod, cache: false}
+      - run: go test ./internal/agent -v
+      - run: go test ./internal/activity ./internal/daily ./internal/check ./internal/drill ./internal/siem ./internal/notify ./internal/history ./internal/cli ./internal/ui
+        if: always()
+      - name: Is Sysmon a part of this Windows?
+        if: always()
+        shell: powershell
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, Version, BuildNumber
+          Get-WindowsOptionalFeature -Online | Where-Object FeatureName -like '*ysmon*' | Format-List
+          Get-Command sysmon -ErrorAction SilentlyContinue
+          exit 0

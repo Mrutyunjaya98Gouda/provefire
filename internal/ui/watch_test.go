@@ -121,7 +121,7 @@ func TestBlindSpotsNeverLookBetter(t *testing.T) {
 	kinds := []check.KindState{check.Unseen, check.Lost, check.KindUnknown, check.NotPermitted, "", "future", "toString"}
 	for i, st := range all {
 		m := check.Watched{Target: fmt.Sprint("m", i), State: st, Detail: "<img src=x id=evil>", After: &agent.Sensors{Sensors: []agent.Sensor{{Name: "<b id=evil>", State: "future"}}}}
-		for k, kind := range activity.Kinds {
+		for k, kind := range activity.Kinds("linux") {
 			m.Kinds = append(m.Kinds, check.Kind{Kind: kind, Name: "N", State: kinds[(i+k)%len(kinds)]})
 		}
 		rep.Machines = append(rep.Machines, m)

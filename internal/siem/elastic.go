@@ -28,7 +28,7 @@ type ElasticConfig struct {
 	TLS         TLS      `yaml:"tls"`
 }
 
-var defaultTokenFields = []string{"process.working_directory", "process.command_line", "process.args", "process.title", "file.path"}
+var defaultTokenFields = []string{"process.working_directory", "process.command_line", "process.args", "process.title", "file.path", "process.executable", "winlog.event_data.CurrentDirectory", "winlog.event_data.Image"}
 
 // Elastic is Elastic Security 9.
 type Elastic struct {

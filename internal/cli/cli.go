@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -646,13 +645,13 @@ func (e Env) cleanup(context.Context, []string) (int, error) {
 func (e Env) agent(ctx context.Context, args []string) (int, error) {
 	f := e.flags("agent")
 	o := agent.Options{Version: e.Version, Root: e.Root, Builtin: e.Builtin}
-	f.StringVar(&o.HostLog, "host-log", "", "log of this machine that may be searched for tokens, for example /var/log/audit/audit.log")
+	f.StringVar(&o.HostLog, "host-log", "", "log of this machine that may be searched for tokens, for example /var/log/audit/audit.log, or on Windows Microsoft-Windows-Sysmon/Operational")
 	f.BoolVar(&o.AllowCustom, "allow-custom", false, "accept drills that are not part of ProveFire")
 	if err := f.Parse(args); err != nil {
 		return check.ExitUsage, nil
 	}
 	if o.HostLog != "" {
-		if _, err := os.Stat(o.HostLog); errors.Is(err, fs.ErrNotExist) {
+		if err := agent.CheckHostLog(o.HostLog); err != nil {
 			return check.ExitUsage, err
 		}
 	}
@@ -669,7 +668,7 @@ func (e Env) ui(ctx context.Context, args []string) (int, error) {
 	if err := f.Parse(args); err != nil {
 		return check.ExitUsage, nil
 	}
-	o := ui.Options{Version: e.Version, Self: []string{e.Self, "agent"}, Getenv: e.Getenv, Local: runtime.GOOS == "linux", Out: e.Out, Port: *port, Open: ui.OpenBrowser}
+	o := ui.Options{Version: e.Version, Self: []string{e.Self, "agent"}, Getenv: e.Getenv, Local: runtime.GOOS == "linux" || runtime.GOOS == "windows", Out: e.Out, Port: *port, Open: ui.OpenBrowser}
 	if *quiet {
 		o.Open = nil
 	}

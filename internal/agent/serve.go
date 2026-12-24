@@ -98,9 +98,8 @@ func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
 
 func hello(o Options, left []Cleanup) Hello {
 	name, _ := os.Hostname()
-	id, _ := os.ReadFile("/etc/machine-id")
 	return Hello{
-		Protocol: Protocol, Version: o.Version, Hostname: name, MachineID: strings.TrimSpace(string(id)),
+		Protocol: Protocol, Version: o.Version, Hostname: name, MachineID: machineID(),
 		OS: runtime.GOOS, UID: os.Getuid(), Time: time.Now().UTC(), HostLog: o.HostLog, Leftover: left,
 	}
 }
@@ -128,7 +127,7 @@ func answer(ctx context.Context, r *Runner, q Request, o Options) Reply {
 		if o.HostLog == "" {
 			return Reply{Error: "the agent was started without --host-log"}
 		}
-		found, err := SearchLog(o.HostLog, q.Search)
+		found, err := searchHostLog(o.HostLog, q.Search)
 		if err != nil {
 			return Reply{Error: err.Error()}
 		}
@@ -141,7 +140,7 @@ func answer(ctx context.Context, r *Runner, q Request, o Options) Reply {
 // from the agent's own copy.
 func (o Options) resolve(s *Step) (*drill.Drill, drill.Variant, error) {
 	var d *drill.Drill
-	for _, b := range slices.Concat(o.Builtin, activity.All()) {
+	for _, b := range slices.Concat(o.Builtin, activity.All(runtime.GOOS)) {
 		if b.Digest == s.Digest {
 			d = b
 		}
@@ -173,13 +172,21 @@ var auditID = regexp.MustCompile(`msg=audit\(([0-9.]+:[0-9]+)\)`)
 const (
 	maxLogTail  = 256 << 20
 	maxLogLines = 400
+	maxTokens   = 10000
 )
+
+func logFile(path string) error {
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
 
 // SearchLog looks for tokens in the last part of a log and of its previous
 // file. Linux audit writes one event as several lines. If one of them has the
 // token, all of them are returned.
 func SearchLog(path string, tokens []string) (map[string]Found, error) {
-	if len(tokens) > 10000 {
+	if len(tokens) > maxTokens {
 		return nil, errors.New("too many tokens")
 	}
 	byNeedle := map[string]string{}

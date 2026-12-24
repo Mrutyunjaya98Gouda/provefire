@@ -125,6 +125,9 @@ func ReadSuite(path string, draft bool) (*Suite, []byte, error) {
 	return s, b, nil
 }
 
+// channel is a name in the event log of Windows, which is not a path.
+var channel = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _-]*(/[A-Za-z0-9 _-]+)?$`)
+
 // Resolve lets relative paths start at a folder.
 func Resolve(s *Suite, dir string) {
 	near := func(p *string) {
@@ -137,7 +140,9 @@ func Resolve(s *Suite, dir string) {
 		near(&s.Drills[i])
 	}
 	for i := range s.Targets {
-		near(&s.Targets[i].HostLog)
+		if s.Targets[i].OS() != drill.Windows || !channel.MatchString(s.Targets[i].HostLog) {
+			near(&s.Targets[i].HostLog)
+		}
 	}
 	if s.Delivery != nil {
 		near(&s.Delivery.File)
