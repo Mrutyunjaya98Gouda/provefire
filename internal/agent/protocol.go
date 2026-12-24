@@ -7,6 +7,7 @@
 package agent
 
 import (
+	"regexp"
 	"time"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
@@ -14,6 +15,13 @@ import (
 
 // Protocol is the version of the messages.
 const Protocol = 1
+
+// DefaultTimeout is for variants that name none.
+const DefaultTimeout = 30 * time.Second
+
+// TokenPattern is what a token looks like: one word without punctuation, so
+// that a search engine keeps it whole.
+var TokenPattern = regexp.MustCompile(`^pf[0-9a-f]{16}$`)
 
 // Hello is the first message from the agent. It says which machine this is.
 type Hello struct {

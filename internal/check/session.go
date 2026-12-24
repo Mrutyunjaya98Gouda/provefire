@@ -88,6 +88,9 @@ func dial(ctx context.Context, command []string) (*session, error) {
 	defer cancel()
 	if err := s.read(hctx, &s.hello); err != nil {
 		s.close()
+		if errors.Is(err, errEnded) {
+			err = s.ended() // its last words can arrive after its end
+		}
 		return nil, fmt.Errorf("the agent did not start: %w", err)
 	}
 	after := time.Now()
@@ -106,16 +109,22 @@ func dial(ctx context.Context, command []string) (*session, error) {
 	return s, nil
 }
 
+var errEnded = errors.New("the agent ended")
+
+func (s *session) ended() error {
+	if text := s.stderr.String(); text != "" {
+		return fmt.Errorf("%w: %s", errEnded, text)
+	}
+	return errEnded
+}
+
 func (s *session) read(ctx context.Context, v any) error {
 	select {
 	case <-ctx.Done():
 		return ctx.Err()
 	case r, ok := <-s.replies:
 		if !ok {
-			if text := s.stderr.String(); text != "" {
-				return errors.New("the agent ended: " + text)
-			}
-			return errors.New("the agent ended")
+			return s.ended()
 		}
 		if r.err != nil {
 			return r.err

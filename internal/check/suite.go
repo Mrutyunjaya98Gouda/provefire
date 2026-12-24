@@ -79,22 +79,35 @@ var targetName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 
 // LoadSuite reads a suite. Relative paths start at the folder of the file.
 func LoadSuite(path string) (*Suite, error) {
+	s, _, err := ReadSuite(path, false)
+	return s, err
+}
+
+// ReadSuite also returns the bytes that it read. A draft may lack checks, which
+// is the state between the setup and the first choice of a rule.
+func ReadSuite(path string, draft bool) (*Suite, []byte, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer f.Close()
 	b, err := io.ReadAll(io.LimitReader(f, 1<<20))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	s, err := ParseSuite(b)
+	s, err := parseSuite(b, draft)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, nil, fmt.Errorf("%s: %w", path, err)
 	}
+	Resolve(s, filepath.Dir(path))
+	return s, b, nil
+}
+
+// Resolve lets relative paths start at a folder.
+func Resolve(s *Suite, dir string) {
 	near := func(p *string) {
 		if *p != "" && !filepath.IsAbs(*p) {
-			*p = filepath.Join(filepath.Dir(path), *p)
+			*p = filepath.Join(dir, *p)
 		}
 	}
 	near(&s.Scope)
@@ -119,11 +132,15 @@ func LoadSuite(path string) (*Suite, error) {
 		near(&c.Alerts.File)
 		near(&c.Events.File)
 	}
-	return s, nil
 }
 
 // ParseSuite reads and checks a suite.
-func ParseSuite(b []byte) (*Suite, error) {
+func ParseSuite(b []byte) (*Suite, error) { return parseSuite(b, false) }
+
+// ParseDraft reads a suite that may lack checks.
+func ParseDraft(b []byte) (*Suite, error) { return parseSuite(b, true) }
+
+func parseSuite(b []byte, draft bool) (*Suite, error) {
 	var s Suite
 	dec := yaml.NewDecoder(bytes.NewReader(b))
 	dec.KnownFields(true)
@@ -169,7 +186,7 @@ func ParseSuite(b []byte) (*Suite, error) {
 	if len(s.Targets) == 0 {
 		bad("targets is empty")
 	}
-	if len(s.Checks) == 0 {
+	if len(s.Checks) == 0 && !draft {
 		bad("checks is empty")
 	}
 	for i, c := range s.Checks {
@@ -183,7 +200,7 @@ func ParseSuite(b []byte) (*Suite, error) {
 		}
 	}
 	for _, t := range names {
-		if !slices.ContainsFunc(s.Checks, func(c Check) bool { return len(c.Targets) == 0 || slices.Contains(c.Targets, t) }) {
+		if len(s.Checks) > 0 && !slices.ContainsFunc(s.Checks, func(c Check) bool { return len(c.Targets) == 0 || slices.Contains(c.Targets, t) }) {
 			bad("no check is for the target %q, so it would not be tested", t)
 		}
 	}

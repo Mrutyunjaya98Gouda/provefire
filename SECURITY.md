@@ -19,6 +19,27 @@ Please report a weakness privately, not in a public issue: on the [Security tab]
 | A broken SIEM looks like a good result | Failures are "inconclusive" and set the exit code. That includes missing rights, a partial search, a half-written line and an unreadable place of delivery | `TestBrokenSIEMIsNotAPass`, `TestIncompleteAnswerIsAnError`, `TestUnreadableLineIsNotSilence`, `TestUnreadableDeliveryIsNotAPass`, `TestLookalikes` |
 | A dead network holds the run for ever | The agent must answer within the time of the drill and one minute | `TestAgentThatHangs` |
 
+## The interface in the browser
+
+`provefire ui` starts a web server on your own computer. It can start approved tests, so it must answer nobody else.
+
+| Risk | Protection | Test |
+|---|---|---|
+| Another computer connects | It listens on 127.0.0.1 only, on a new port each time | `TestListensOnThisComputerOnly` |
+| Another website in the same browser sends requests | Each request for data needs a secret of 256 bits in a header. Requests from another origin are refused, and only JSON is accepted | `TestOnlyThePageGetsAnswers`, `TestRequestsMustBeJSON`, `TestOtherWebsiteInTheSameBrowser` |
+| A foreign name that points to 127.0.0.1 (DNS rebinding) | Only the exact numeric address is accepted as host | `TestOnlyThePageGetsAnswers` |
+| Another user of the computer | The secret is new at each start. It is in no cookie, because browsers send cookies to other ports too, and in no argument of a program, which others could read. The browser gets it from a file that is deleted at the end. On Linux and macOS only you can read it. On Windows it has the rights of its folder, which by default is in your own profile | `TestTheAddressIsNotAnArgument`, `TestPagesHoldNoSecretAndAreProtected` |
+| Another user takes over the port after ProveFire has ended | Before each request, the page asks for a proof that only the real ProveFire can calculate. Without it, the page sends neither the secret nor what you typed | `TestTabTellsNothingToAnImpostor` |
+| The page is shown inside another one, to steal a click | Frames are forbidden | `TestOtherWebsiteInTheSameBrowser` |
+| A test runs that nobody approved, or a file changes between reading and pressing | An approval is bound to the SHA-256 that was shown, a run to all files that were shown. The engine checks scope and approval again. A new setup replaces only the one that was shown, and a changed list of computers needs a new yes | `TestApproval`, `TestNothingStartsWithoutApproval`, `TestSetupRenewsOnlyWhatItShowed`, `TestConsentCoversTheComputersThatWereNamed` |
+| Text from a file, a rule or a machine becomes part of the page, or hides a command | It is only ever inserted as text. Invisible characters are replaced, characters outside the English alphabet in a command are named, and words with a meaning for a shell are shown in quotes | `TestWholeWayInABrowser`, `TestApproval`, `TestCommandsCannotBeMisread`, `TestResultPageStaysHonest` |
+| An SSH address or a path that is really an option or a command | Only plain names and paths are accepted | `TestSetupRefuses` |
+| A password or key gets out | It stays in memory, is never sent back to the page, and goes only to the address that the page showed. All servers show their certificate first. If one is unknown, expired or made out for another address, the page says so, and nothing secret is sent before you confirm it | `TestSetupFromNothing`, `TestConnectInABrowser`, `TestTypedKeyGoesOnlyWhereThePageSaid`, `TestUnknownCertificateIsExplainedBeforeTheKeyIsSent` |
+| A changed test from the download | Only files with the known SHA-256 are kept | `TestPackKeepsOnlyKnownTests` |
+| Something unknown looks like a success | Every state of the engine is drawn and checked in a real browser. A status that this version does not know counts as no answer | `TestUnknownNeverLooksLikeSuccess`, `TestResultsThatCannotBeReadStayVisible`, `TestResultPageStaysHonest`, `TestSummaryCountsEveryResult` |
+
+What this does not stop: a program that runs under your own account, the administrator of the computer, and an extension of your browser that may read every page. The address in the window contains the secret, so do not share a picture of it. The proof before each request needs a browser with the Web Crypto API. In one without it, the page works without the proof, so close the tab when ProveFire has ended.
+
 ## What is not protected
 
 - **A drill is a program.** The checks on a drill find mistakes, such as an address on the internet. They are not a sandbox, and a hostile drill can get around them. Read a drill before you pin it.

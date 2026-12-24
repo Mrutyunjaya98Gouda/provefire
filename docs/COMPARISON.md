@@ -14,13 +14,13 @@ Read on 23 December 2026 from public pages, and checked again on 24 December exc
 | [detection-validation-pipeline](https://github.com/matt869/detection-validation-pipeline) | Replays by default, live behind a gate | Yes: Splunk, Elastic, OpenSearch, Sentinel | Three states: detected, visible, blind | 11 commits, no release |
 | [Picus](https://www.picussecurity.com/platform/detection-rule-validation) (commercial) | Yes | Yes: Splunk, Sentinel, QRadar | Yes: broken log sources, rules that fail or are skipped, and whether the alert reaches the analyst | Paid product |
 | [Cymulate](https://cymulate.com/uploaded-files/2026/05/Detection-Engineering-2026.pdf) (commercial) | Yes | Yes | Suggests rules. Causes not described | Paid product |
-| ProveFire | Converts single Linux tests from Atomic Red Team, 12 run so far | Yes: Elastic, Wazuh, files of JSON lines | Nine steps, the first broken one is named | Beta. No Windows, no Splunk or Sentinel, no cloud, no web interface |
+| ProveFire | Converts single Linux tests from Atomic Red Team, 12 run so far | Yes: Elastic, Wazuh, files of JSON lines | Nine steps, the first broken one is named | Beta. No Windows, no Splunk or Sentinel, no cloud. The web interface is for one person on one computer |
 
 ## Where the others are stronger
 
 - Atomic Red Team, Caldera and the commercial products have far more attacks, and cover Windows.
 - Stratus Red Team covers cloud accounts. ProveFire does not plan to.
-- OpenAEV and the commercial products have a web interface, scheduling and support.
+- OpenAEV and the commercial products have a web interface for teams, scheduling and support.
 - Checking the alert, a unique id for each attempt, and separating "no log" from "no rule match" are not new. Threatest and detection-validation-pipeline do them.
 
 ## What is worth building

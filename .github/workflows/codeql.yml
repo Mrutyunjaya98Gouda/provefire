@@ -10,7 +10,7 @@ jobs:
     if: ${{ !github.event.repository.private }}
     strategy:
       fail-fast: false
-      matrix: {language: [go, python, actions]}
+      matrix: {language: [go, python, actions, javascript-typescript]}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions: {contents: read, security-events: write}

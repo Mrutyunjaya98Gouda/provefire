@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+- `provefire ui`: ProveFire in the browser, with a setup helper, approval of each test, and results in plain words. The server answers only the tab that it opened
+- The side that starts the checks also runs on Windows and macOS. Tested machines stay Linux
+- 12 basic tests of Atomic Red Team can be fetched with one button, each checked against its known SHA-256
+- An agent that cannot start always gives its reason. Over SSH it was sometimes missing
+- A wrong certificate is reported at once, not after seven seconds
+- A separate review of the interface found and fixed 14 faults. The most serious: a result with a word that the page did not know counted as "All alarms went off", the start could delete a file named `open.html` next to the suite, and a typed key could go to an address that the page had not shown
+- `plan` replaces more characters that nobody sees
+
 ## 0.1.0
 
 First version, a beta. Linux machines, Elastic Security and Wazuh.

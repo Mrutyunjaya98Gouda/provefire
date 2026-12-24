@@ -1,6 +1,8 @@
 # Configuration
 
-Three files, all YAML. Unknown names are errors, so a typing mistake cannot switch off a check. Working examples are in [`lab/`](../lab). Relative paths start at the folder of the suite.
+`provefire ui` writes these files for you, and keeps what it does not know. This page is for the command line and for settings that the interface does not show.
+
+Two files and the drills, all YAML. Unknown names are errors, so a typing mistake cannot switch off a check. Working examples are in [`lab/`](../lab). Relative paths start at the folder of the suite.
 
 ## Scope: the permission
 
@@ -99,6 +101,16 @@ provefire lint my-drills
 ```
 
 This writes one drill file for each GUID and runs nothing. Read the command in the file. To approve it, add the sha256 that `lint` prints to `drills` in the scope. If the file changes later, the approval no longer counts. A test is refused if it is not for Linux, or needs root, preparation, files of the library or a cleanup of its own. Atomic Red Team has its own licence (MIT) and is not part of ProveFire.
+
+## The interface
+
+`provefire ui [--port N] [--no-browser] [SUITE]`. Without a name, the suite is `provefire/suite.yaml` in your settings folder (`~/.config` on Linux, `~/Library/Application Support` on macOS, `%AppData%` on Windows). Next to it are `scope.yaml`, the folder `drills`, and `results` with one JSON report for each run, which `provefire diff` reads too. Before the setup replaces a file, it keeps the old one as `*.TIMESTAMP.old`.
+
+- If no browser opens, or it says that it may not read the file, copy the address from the window into it. This can happen with a browser that is installed as a snap, such as Firefox on Ubuntu.
+- A machine is reached with `ssh`, with a key that needs no password. ProveFire must be installed there. Sign in once by hand, so that the machine's fingerprint is known.
+- To see whether a machine noted a test, its account must be able to read the activity log. On Debian and Ubuntu, `/var/log/audit/audit.log` belongs to the group `adm`. Without that, the step is shown as "not known".
+- "Get the basic tests" downloads 12 tests of Atomic Red Team at one fixed version from GitHub, and keeps only files with the known SHA-256. None is approved by that.
+- A password or key that you type stays in memory until ProveFire ends. On the command line it comes from the environment variable that the suite names.
 
 ## If something is wrong
 

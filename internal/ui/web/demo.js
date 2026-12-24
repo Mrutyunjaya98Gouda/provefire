@@ -1,0 +1,105 @@
+// Made-up data for the demo. It answers like the program does, touches no
+// computer and sends nothing.
+"use strict";
+{
+const STEPS = ["ran", "recorded", "shipped", "on-time", "parsed", "rule-ready", "matched", "alerted"];
+const day = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-"); };
+
+const sha = (c) => c.repeat(64).slice(0, 64);
+const T = (id, title, about, command, rule, rule_name, state, print) => ({ id, title, about, command, rule, rule_name, state, sha256: sha(print), risk: "read-only", safe: "It only reads information.", why: "A copy of a test from the public library Atomic Red Team." });
+const all = [
+  T("accounts", "Listing the user accounts", "Intruders look for accounts that they can take over.", "sh -c\ngroups\nid", "user-discovery", "Account discovery", "approved", "3fa9"),
+  T("passwords", "Reading the password rules", "Intruders read the password rules before they guess passwords.", "bash -c\ncat /etc/login.defs", "password-policy", "Password policy read", "approved", "81c0"),
+  T("drivers", "Listing the hardware drivers", "Shows an intruder what the computer is and how to hide on it.", "bash -c\nlsmod", "driver-discovery", "Kernel module discovery", "approved", "d27e"),
+  T("connections", "Listing the network connections", "Shows an intruder which other computers can be reached from here.", "sh -c\nif command -v ss; then ss; else lsof -i; fi", "network-discovery", "Network connection discovery", "approved", "55b1"),
+  T("name", "Looking up the computer's name", "One of the first things that an intruder does on a new computer.", "sh -c\nhostname", "system-discovery", "System information discovery", "approved", "ae06"),
+  T("services", "Listing the running services", "Shows an intruder which programs could have a weakness.", "bash -c\nsystemctl --type=service", "service-discovery", "Service discovery", "approved", "7d44"),
+  T("shells", "Listing the command shells", "Shows an intruder which command programs are there.", "sh -c\ncat /etc/shells", "", "", "waiting", "c9e2"),
+  T("language", "Reading the language settings", "Some malicious programs check the language before they start.", "sh -c\nlocale", "locale-discovery", "System language discovery", "changed", "10bf"),
+];
+const RULES = [["user-discovery", "Account discovery"], ["password-policy", "Password policy read"], ["driver-discovery", "Kernel module discovery"], ["network-discovery", "Network connection discovery"], ["system-discovery", "System information discovery"], ["service-discovery", "Service discovery"], ["shell-discovery", "Command shell discovery"], ["locale-discovery", "System language discovery"]];
+
+const FRONT = "front-desk", FILES = "file-server";
+const start = (n, h, m) => { const d = new Date(); d.setDate(d.getDate() - n); d.setHours(h, m, 0, 0); return d; };
+
+function result(target, id, status, o = {}) {
+  const t = all.find((x) => x.id === id), chain = {}, at = STEPS.indexOf(o.cause || o.unsure);
+  STEPS.forEach((s, i) => {
+    if (at < 0 || i < at) chain[s] = { state: "ok" };
+    else if (i === at) chain[s] = { state: o.cause ? "broken" : "unknown", detail: o.detail };
+    else chain[s] = s === "alerted" && o.cause ? { state: "broken", detail: "no alert of this rule within 5m0s" } : { state: "unknown" };
+  });
+  if (o.cause === "matched") chain["rule-ready"] = { state: "ok" };
+  chain.delivered = { state: "unknown", detail: "no place of delivery is set" };
+  return { target, drill: id, name: t.title, techniques: [], variant: o.lookalike ? "everyday" : "original", lookalike: o.lookalike, rule: t.rule, status, seconds_to_alert: o.seconds, chain, programs: o.programs,
+    diagnosis: o.lookalike ? undefined : { verdict: status, cause: o.cause }, attempt: { command: t.command.split("\n"), exit: 0, cleanup: { ok: true } } };
+}
+const today = () => [
+  result(FRONT, "accounts", "detected", { seconds: 38 }),
+  result(FRONT, "passwords", "detected", { seconds: 41 }),
+  result(FRONT, "drivers", "detected", { seconds: 36 }),
+  result(FRONT, "connections", "missed", { cause: "matched", detail: "the query does not match the event", programs: ["/usr/bin/dash", "/usr/bin/lsof"] }),
+  result(FILES, "accounts", "detected", { seconds: 44 }),
+  result(FILES, "name", "missed", { cause: "recorded", detail: "nothing in the machine's own log" }),
+  result(FILES, "services", "inconclusive", { unsure: "shipped", detail: "elasticsearch searched only a part of logs-*" }),
+  result(FILES, "accounts", "quiet", { lookalike: true }),
+];
+const earlier = () => today().map((r) => (r.drill === "connections" ? result(FRONT, "connections", "detected", { seconds: 39 }) : r.drill === "passwords" ? result(FRONT, "passwords", "missed", { cause: "rule-ready", detail: "the rule is switched off" }) : r.drill === "services" ? result(FILES, "services", "detected", { seconds: 52 }) : r));
+const report = (started, results) => ({ schema: 1, version: "demo", started: started.toISOString(), finished: new Date(+started + 34e4).toISOString(), approval: "Mara Lindt, practice manager for Larkfield Dental, until " + day(97), hosts: [{ target: FRONT, hostname: FRONT }, { target: FILES, hostname: FILES }], results });
+const summary = (rs) => { const c = (s) => rs.filter((r) => r.status === s).length; return `${c("detected")} went off, ${c("missed")} did not, ${c("inconclusive")} without a clear answer`; };
+
+const runs = [["run-4", report(new Date(Date.now() - 36e5), today())], ["run-3", report(start(1, 9, 2), earlier())], ["run-2", report(start(2, 9, 1), earlier())]];
+let running = null, count = 4;
+
+const state = () => ({
+  version: "demo", folder: "A folder on your computer", problem: "", ready: true, local: false, plan: "demo", wait_seconds: 300, pack_missing: 0,
+  system: { kind: "elastic", needs_secret: true, has_secret: true, secret_name: "API key" },
+  machines: [{ name: FRONT }, { name: FILES }],
+  permission: { owner: "Larkfield Dental", approved_by: "Mara Lindt, practice manager", from: day(-30), until: day(97), days: 97, state: "active", hosts: [{ name: FRONT, id: "x" }, { name: FILES, id: "x" }] },
+  tests: all.map((t) => ({ ...t })), setup: {},
+  runs: runs.map(([name, r]) => ({ name, started: r.started, summary: summary(r.results) })),
+});
+
+function begin(ids) {
+  // Six ticks for each computer: connect, two tests, two waits, explain.
+  running = { ids, tick: 0 };
+}
+function step() {
+  if (!running) return { running: false };
+  const k = running.tick++, machine = k < 7 ? FRONT : FILES, at = k % 7;
+  if (k >= 14 || running.stopping) {
+    let rs = today().filter((r) => running.ids.includes(r.drill));
+    if (running.stopping) rs = rs.map((r) => ({ ...r, status: "inconclusive", chain: {}, diagnosis: undefined, note: "cancelled", seconds_to_alert: undefined }));
+    // A test that was approved in the demo has no result of its own.
+    for (const id of running.ids) if (!rs.some((r) => r.drill === id)) rs.push(result(FRONT, id, running.stopping ? "inconclusive" : "detected", running.stopping ? {} : { seconds: 40 }));
+    runs.unshift(["run-" + ++count, report(new Date(), rs)]);
+    running = null;
+    return { running: false };
+  }
+  return { running: true, machine, stage: at === 0 ? "connect" : at < 3 ? "test" : at < 6 ? "wait" : "explain", test: running.ids[(k < 7 ? 0 : 2) + at - 1] || running.ids[0], done: k, total: 14,
+    machines: [{ name: FRONT, state: k < 7 ? "now" : "done" }, { name: FILES, state: k < 7 ? "later" : "now" }] };
+}
+
+window.provefireDemo = async (method, path, body) => {
+  await new Promise((r) => setTimeout(r, path === "connect" || path === "machine" ? 700 : 60));
+  const t = body && all.find((x) => x.id === body.test);
+  if (path === "state") return state();
+  if (path.startsWith("runs/")) return runs.find(([n]) => n === decodeURIComponent(path.slice(5)))[1];
+  if (path === "run" && method === "GET") return step();
+  switch (path) {
+    case "run": begin(body.tests); break;
+    case "stop": running.stopping = true; break;
+    case "approve": t.state = "approved"; break;
+    case "revoke": t.state = "waiting"; break;
+    case "rule": t.rule = body.rule; t.rule_name = RULES.find(([ref]) => ref === body.rule)[1]; break;
+    case "rules": {
+      const q = (body.search || "").toLowerCase(), near = { shells: "shell-discovery", accounts: "user-discovery", passwords: "password-policy", drivers: "driver-discovery", connections: "network-discovery", name: "system-discovery", services: "service-discovery", language: "locale-discovery" }[body.test];
+      return { rules: RULES.filter(([ref, name]) => (q ? name.toLowerCase().includes(q) : ref === near)).map(([ref, name]) => ({ ref, name, enabled: true })) };
+    }
+    case "machine": { const name = (body.ssh.split("@")[1] || body.ssh || "this-computer").split(".")[0]; return { name, hostname: name, id: "x", ssh: body.ssh }; }
+  }
+  return {};
+};
+window.provefireDemo.setup = { kind: "elastic", login: "key", elasticsearch: "https://elastic.larkfield.example:9200", kibana: "https://kibana.larkfield.example", index: "logs-*,auditbeat-*", connected: true, owner: "Larkfield Dental", approved_by: "Mara Lindt, practice manager",
+  machines: [{ name: FRONT, hostname: FRONT, id: "a", ssh: "provefire@front-desk.larkfield.example" }, { name: FILES, hostname: FILES, id: "b", ssh: "provefire@file-server.larkfield.example" }] };
+}
