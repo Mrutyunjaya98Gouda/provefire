@@ -19,6 +19,9 @@ import (
 
 // The test binary is also the agent.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 2 && os.Args[1] == "activity" {
+		os.Exit(activityWithSensor())
+	}
 	if root := os.Getenv("PROVEFIRE_TEST_ROOT"); root != "" && len(os.Args) > 1 && os.Args[1] == "agent" {
 		o := agent.Options{Version: "test", Root: root, AllowCustom: true}
 		for i, a := range os.Args {

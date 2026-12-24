@@ -55,6 +55,8 @@ type Machine struct {
 	SSH      string `json:"ssh"`
 	Log      string `json:"log"`
 	Kept     bool   `json:"kept"`
+	// Sensors ran when the computer was added, so they should run later too.
+	Sensors []string `json:"sensors,omitempty"`
 }
 
 const (
@@ -230,7 +232,7 @@ func readSetup(f *files) Setup {
 		s.AlertsSSH = sshOf(c.Alerts.Command)
 	}
 	for _, t := range f.suite.Targets {
-		m := Machine{Name: t.Name, Kept: true, SSH: sshOf(t.Agent), Log: t.HostLog}
+		m := Machine{Name: t.Name, Kept: true, SSH: sshOf(t.Agent), Log: t.HostLog, Sensors: t.Sensors}
 		if len(t.Agent) > 0 && m.SSH == "" {
 			m.SSH = strings.Join(t.Agent, " ")
 		}
@@ -411,7 +413,7 @@ func (a *app) machine(ctx context.Context, in machineIn) (any, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	hello, err := check.Probe(ctx, c)
+	hello, sensors, err := check.Probe(ctx, c)
 	if err != nil {
 		return nil, plain(err)
 	}
@@ -423,7 +425,7 @@ func (a *app) machine(ctx context.Context, in machineIn) (any, error) {
 	if !machineName.MatchString(hello.Hostname) {
 		return nil, fmt.Errorf("the computer calls itself %q, which cannot be used as a name", hello.Hostname)
 	}
-	return Machine{Name: hello.Hostname, Hostname: hello.Hostname, ID: hello.MachineID, SSH: in.SSH, Log: in.Log}, nil
+	return Machine{Name: hello.Hostname, Hostname: hello.Hostname, ID: hello.MachineID, SSH: in.SSH, Log: in.Log, Sensors: sensors}, nil
 }
 
 // setup writes the scope and the suite. Old versions of both are kept.
@@ -506,6 +508,11 @@ func (a *app) newSuite(root *yaml.Node, first bool, in Setup) error {
 		n := &yaml.Node{Kind: yaml.MappingNode, Style: yaml.FlowStyle}
 		if err := set(n, "name", m.Name); err != nil {
 			return err
+		}
+		if len(m.Sensors) > 0 {
+			if err := set(n, "sensors", m.Sensors); err != nil {
+				return err
+			}
 		}
 		if m.SSH == "" {
 			if m.Log != "" {

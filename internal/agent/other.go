@@ -23,5 +23,8 @@ func (*Runner) Run(_ context.Context, token string, _ *drill.Drill, _ drill.Vari
 	return Result{Token: token, Outcome: Failed, Reason: errLinux.Error(), Exit: -1, Cleanup: Cleanup{Token: token, OK: true}}
 }
 
+// LookAtSensors has nothing to look at.
+func LookAtSensors(context.Context, []string) Sensors { return Sensors{Incomplete: errLinux.Error()} }
+
 // Recover has nothing to clean.
 func (*Runner) Recover() ([]Cleanup, error) { return nil, errLinux }

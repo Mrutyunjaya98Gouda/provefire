@@ -374,6 +374,91 @@ function firstSteps() {
     body(h("ol.list", null, steps.map(([done, text, to, go], i) => h("li.item", null, h("h3", null, text), done ? h("span.badge.yes", null, "Done") : h("span"), link(to, i === next ? ".btn" : "", go)))))];
 }
 
+// ---- blind spots ----
+
+const KINDS = [["program", "Programs that start"], ["file", "New files in temporary folders"], ["system-file", "New files in system folders"], ["network", "Network connections"]];
+const KIND = { seen: ["ok", "seen"], unseen: ["bad", "not seen"], lost: ["bad", "noted on the computer, but did not arrive"], unknown: ["unk", "not known"], "not-permitted": ["off", "not tried, the permission does not cover it"] };
+const kindOf = (k) => (k && Object.hasOwn(KIND, k.state) ? KIND[k.state] : KIND.unknown);
+// For each state of a computer: a label, what it means, what to do.
+const WATCH = {
+  watching: ["Sees what was tried", "Everything that was tried reached the alarm system.", ""],
+  partly: ["Has blind spots", "The security software works, but some activity on this computer never reaches the alarm system. No alarm can go off for it.", "Decide whether this activity should be recorded. If so, change the settings of the security software, and look again."],
+  silent: ["Nothing arrives", "Nothing of what was tried reached the alarm system. Alarms for this computer cannot go off.", "Check the program that sends this computer's logs, its settings, and the connection to the alarm system."],
+  stopped: ["Not working", "A security program on this computer does not run, is paused, or gets nothing to record.", "Start the program again, and find out why it stopped. If nobody did it on purpose, treat it as a possible attack."],
+  unknown: ["No clear answer", "ProveFire could not find out everything, so this does not count as good.", "Remove the reason, then look again."],
+};
+const watchOf = (m) => (Object.hasOwn(WATCH, m.state) ? m.state : "unknown");
+const SENSOR = { running: ["yes", "Runs"], stopped: ["stop-it", "Does not work"], paused: ["stop-it", "Paused"], off: ["ask", "Switched off"] };
+const sensorOf = (s) => (Object.hasOwn(SENSOR, s.state) ? SENSOR[s.state] : ["ask", "Not known"]);
+
+function eyes(m) {
+  const cs = KINDS.map(([id, name]) => [name, kindOf((m.kinds || []).find((k) => k.kind === id))]);
+  return h(".eyes", { role: "img", "aria-label": cs.map(([name, [, word]]) => name + ": " + word).join(". ") },
+    cs.map(([, [c]]) => h("span.stop." + c, null, h("i", null, c === "ok" ? icon("tick") : c === "bad" ? icon("cross") : c === "unk" ? icon("ask") : null))));
+}
+
+function watchHeadline(rep) {
+  const ms = rep.machines, is = (s) => ms.filter((m) => watchOf(m) === s).length, bad = is("partly") + is("silent") + is("stopped");
+  if (!ms.length) return "No computer was looked at";
+  if (bad) return bad === ms.length ? (bad === 1 ? "This computer is not fully watched" : `None of the ${bad} computers is fully watched`) : `${bad} of ${ms.length} computers ${bad === 1 ? "is" : "are"} not fully watched`;
+  if (is("unknown")) return is("unknown") === ms.length ? "There is no clear answer yet" : `${n(is("unknown"), "computer")} gave no clear answer`;
+  return ms.length === 1 ? "No blind spot found in what was tried" : `No blind spot found on ${ms.length} computers`;
+}
+
+function watchMessage(m, rep) {
+  const [label, text, todo] = WATCH[watchOf(m)], bad = (m.kinds || []).filter((k) => k.state !== "seen");
+  return ["Hello,", "", `ProveFire checked on ${new Date(rep.started).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })} what the security software on ${m.target} sees.`, "",
+    `Result: ${label}. ${text}`, `What ProveFire saw: ${cap(m.detail)}.`, ...bad.map((k) => `- ${k.name}: ${k.detail}`), "", todo && "Next step: " + todo, "", "Thank you"].filter((x) => typeof x === "string").map(visible).join("\n").replace(/\n{3,}/g, "\n\n");
+}
+
+function watchedMachine(m, rep) {
+  const [label, text, todo] = WATCH[watchOf(m)], after = m.sensors_after || {}, sensors = after.sensors || [];
+  const b = h("button.quiet", { type: "button" }, "Copy a message for IT");
+  b.addEventListener("click", () => copy(watchMessage(m, rep), b));
+  const left = (m.kinds || []).filter((k) => k.attempt && k.attempt.cleanup && !k.attempt.cleanup.ok);
+  return h("li", null, h("h3", null, `${m.target}: ${label.toLowerCase()}`), h("p", null, text), left.length > 0 && h(".alert", { role: "alert" }, h("p", null, "Something was left behind on this computer. Ask your IT team to remove it: " + left.flatMap((k) => k.attempt.cleanup.left || []).join(", "))),
+    watchOf(m) !== "watching" && h("p", null, h("strong", null, "What ProveFire saw: "), cap(m.detail) + "."), todo && h("p", null, h("strong", null, "What to do: "), todo), todo && h(".row", null, b),
+    h("details", { open: watchOf(m) !== "watching" }, h("summary", null, "What was tried, and which security programs run"),
+      h(".stack", null, h("ul.list", null, (m.kinds || []).map((k) => h("li.item", null, h("div", null, h("b", null, k.name), h(".muted", null, cap(k.detail || ""), k.known_gap && ". Accepted for now: " + k.known_gap)), h("span.badge." + { ok: "yes", bad: "stop-it", unk: "ask", off: "ask" }[kindOf(k)[0]], null, { ok: "Seen", bad: "Not seen", unk: "Not known", off: "Not tried" }[kindOf(k)[0]])))),
+        sensors.length ? h("ul.list", null, sensors.map((s) => h("li.item", null, h("div", null, h("b", null, s.name), s.detail && h(".muted", null, cap(s.detail))), h("span.badge." + sensorOf(s)[0], null, sensorOf(s)[1])))) : h("p", null, "ProveFire found no security program that it knows by name on this computer."),
+        after.incomplete && h("p", null, "This list may be incomplete: " + after.incomplete + "."))));
+}
+
+async function blind(name) {
+  if (!S.ready) return welcome();
+  progress = await api("GET", "run");
+  if (progress.running) return running();
+  const list = S.watches || [], i = Math.max(0, list.findIndex((x) => x.name === name)), look = list[i];
+  const rep = look && await watchReport(look.name).catch(() => null);
+  const permitted = S.permission.state === "active", secretOK = !S.system.needs_secret || S.system.has_secret;
+  const go = busy(`Look for blind spots on ${n(S.machines.length, "computer")}`, "", async () => { await api("POST", "blind-spots", { plan: S.plan }); await show(); });
+  if (!permitted || !secretOK) go[0].disabled = true;
+  const acts = S.activities || [];
+  const start = h("section.stack", null, h("h2", null, look ? "Look again" : "Before you start"),
+    !permitted && h(".alert", { role: "alert" }, h("h3", null, "The permission is not valid today"), h("p", null, permissionText()), link("setup/3", "", "Write a new permission")),
+    !secretOK && secretForm(),
+    h("p", null, "ProveFire does a few harmless everyday things on each computer and looks whether the alarm system hears of them. It also reads which security programs run. It never stops or changes one."),
+    h("ul.list", null, acts.map((a) => h("li.item", null, h("div", null, h("b", null, a.title), h(".muted", null, a.safe)), h("span.badge" + (a.permitted ? ".yes" : ".ask"), null, a.permitted ? "Will be tried" : "Not permitted")))),
+    h("p.muted", null, `This takes up to ${seconds(S.wait_seconds)} for each computer.`), h(".row", null, go[0]), go[1]);
+  const never = (rep && rep.not_tried || []).join(", ");
+  const top = rep ? [h("h1", null, watchHeadline(rep)), h("p.lead", null, "This shows what your security software sees on each computer, and where it looks away."), h("p.note", null, `${cap(when(rep.started))}. Checked by permission of ${rep.approval}.`),
+    h("div.board.sight", null, h(".lane.head", { "aria-hidden": "true" }, h("span", null, "Computer"), h(".eyes", null, KINDS.map(([, t]) => h("span", null, t))), h("span", null, "Result")),
+      h("ul", null, rep.machines.map((m) => h("li.lane", null, h("span", null, h("b", null, m.target)), eyes(m), h("span.result." + (watchOf(m) === "watching" ? "detected" : watchOf(m) === "unknown" ? "inconclusive" : "missed"), null, WATCH[watchOf(m)][0])))))]
+    : look ? [h("h1", null, "This result cannot be read"), h("p.lead", null, "Its file is damaged or from another version. It says nothing about your computers.")]
+      : [h("h1", null, "Does your security software see everything?"), h("p.lead", null, "Security software can stop, lose its connection, or be told to leave things out. Nobody notices, because it is simply quiet.")];
+  return [rep ? watchHeadline(rep) : "Blind spots", field(...top), body(h(".split", null, h(".stack", null, rep && [h("h2", null, "Each computer"), h("ul.todo", null, rep.machines.map((m) => watchedMachine(m, rep)))], start),
+    h("aside.stack", null, h(".side.stack.tight", null, h("h2", null, "What this does not show"), h("p", null, never ? `ProveFire never tries these: ${never}. Whether they are seen is not known.` : "ProveFire only tries a few harmless things. Whether other activity is seen stays unknown."), h("p", null, "That activity is seen does not mean that an alarm goes off for it. ", link("check", "", "Test the alarms"))),
+      list.length > 0 && h(".side.stack.tight", null, h("h2", null, "Earlier looks"), h("ul", null, list.slice(0, 8).map((x) => h("li", null, link("blind/" + x.name, "", cap(when(x.started))), h(".muted", null, x.summary))))))))];
+}
+const looks = new Map();
+async function watchReport(name) {
+  if (!/^[\w-]+$/.test(name)) throw new Error("There is no such result.");
+  const r = looks.get(name) || await api("GET", "blind-spots/" + encodeURIComponent(name));
+  looks.set(name, r);
+  r.machines ||= [];
+  return r;
+}
+
 // ---- running a check ----
 
 let progress = null;
@@ -428,9 +513,10 @@ let ticking = 0;
 function running() {
   const bar = h("i"), what = h("h1"), detail = h("p.lead"), list = h("ul.list");
   let shown = "";
+  const watch = progress.watch;
   const paint = () => {
-    const p = progress, title = p.test ? titleOf(p.test) : "";
-    const texts = { connect: ["Connecting to " + p.machine, "No test has started yet."], test: ["Testing: " + title, "On " + p.machine], wait: ["Waiting for the alarms", `On ${p.machine}. This takes up to ${seconds(S.wait_seconds)}, ${seconds(p.seconds || 0)} so far.`], explain: ["Working out the results", "On " + p.machine] };
+    const p = progress, title = p.test ? titleOf(p.test, (S.activities.find((a) => a.id === p.test) || {}).title) : "", goal = p.watch ? "the events" : "the alarms";
+    const texts = { connect: ["Connecting to " + p.machine, "No test has started yet."], test: [(p.watch ? "Trying: " : "Testing: ") + title, "On " + p.machine], wait: ["Waiting for " + goal, `On ${p.machine}. This takes up to ${seconds(S.wait_seconds)}, ${seconds(p.seconds || 0)} so far.`], explain: ["Working out the results", "On " + p.machine] };
     const [a, b] = p.stopping ? ["Stopping", "ProveFire is cleaning up."] : texts[p.stage] || ["Starting", ""];
     if (shown !== a) { what.textContent = a; say(a); shown = a; }
     detail.textContent = b;
@@ -444,8 +530,9 @@ function running() {
     if (progress.running) return paint();
     clearInterval(ticking);
     await load();
+    const to = watch ? "#/blind" : "#/results";
     if (progress.error) notice = ["The check ended early", cap(progress.error)];
-    location.hash = "#/results";
+    location.hash = to;
     show();
   }, demo ? 500 : 1000);
   const end = busy("Stop and clean up", ".quiet", async () => { await api("POST", "stop", {}); });
@@ -647,7 +734,7 @@ function setup(step) {
       h("dt", null, "Permission"), h("dd", null, `${draft.approved_by} for ${draft.owner}, until ${day(draft.until)}`),
       (draft.other_hosts || []).length > 0 && [h("dt", null, "Also permitted"), h("dd", null, draft.other_hosts.join(", ") + " (in the permission, but in no test here)")]),
     S.ready && h(".alert.plain", null, h("p", null, "This replaces the present setup. ProveFire keeps a copy of the old files. Your approved tests stay approved.")),
-    submit("Save the setup", async () => { await api("POST", "setup", settings({ machines: draft.machines.map(({ name, hostname, id, ssh, log, kept }) => ({ name, hostname, id, ssh, log, kept: Boolean(kept) })) })); await load(); draft.filled = false; draft.step = 1; draft.agreed = ""; say("Saved"); location.hash = "#/tests"; }));
+    submit("Save the setup", async () => { await api("POST", "setup", settings({ machines: draft.machines.map(({ name, hostname, id, ssh, log, sensors, kept }) => ({ name, hostname, id, ssh, log, sensors: sensors || [], kept: Boolean(kept) })) })); await load(); draft.filled = false; draft.step = 1; draft.agreed = ""; say("Saved"); location.hash = "#/tests"; }));
   }
   put(form, bad);
   return ["Setup: " + STEP_NAMES[draft.step - 1], field(h("h1", null, ["Connect your alarm system", "Add the computers to test", "Record the permission", "Check and save"][draft.step - 1]), h("p.lead", null, intro),
@@ -656,8 +743,8 @@ function setup(step) {
 
 // ---- frame ------------------------------------------------------------------
 
-const PAGES = { results, run: alarm, check, tests, test, permission, setup };
-const NAV = [["results", "Results"], ["check", "Run a check"], ["tests", "Tests"], ["permission", "Permission"]];
+const PAGES = { results, run: alarm, blind, check, tests, test, permission, setup };
+const NAV = [["results", "Results"], ["check", "Run a check"], ["blind", "Blind spots"], ["tests", "Tests"], ["permission", "Permission"]];
 const load = async () => { S = await api("GET", "state"); };
 
 let turn = 0, lastPage = "";

@@ -1,0 +1,10 @@
+schema: 1
+id: watch-network
+name: Open a network connection inside the computer
+techniques: [T1562]
+tactic: defense-evasion
+risk: read-only
+why: Everyday activity, not an attack. It shows whether the sensor sees network connections.
+safe: Connects to itself through the loopback address. Nothing leaves the computer and nothing is sent.
+attack:
+  - {id: plain, change: none, run: [/proc/self/exe, activity, network]}

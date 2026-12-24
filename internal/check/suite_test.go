@@ -83,7 +83,7 @@ func TestSuiteDoesNotDropAnything(t *testing.T) {
 
 func TestLastWordsOfAnAgent(t *testing.T) {
 	// The output ends before the reason is written, as with SSH.
-	_, err := Probe(t.Context(), []string{"sh", "-c", "exec >&-; sleep 0.1; echo reason >&2"})
+	_, _, err := Probe(t.Context(), []string{"sh", "-c", "exec >&-; sleep 0.1; echo reason >&2"})
 	if err == nil || !strings.Contains(err.Error(), "the agent ended: reason") {
 		t.Error(err)
 	}

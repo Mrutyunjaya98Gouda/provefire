@@ -3,6 +3,7 @@ package siem
 import (
 	"bufio"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -67,17 +68,22 @@ func (l Lines) Find(ctx context.Context, tokens []string) (map[string][]map[stri
 			return nil
 		}
 	}
+	inHex := map[string]string{}
+	for _, t := range tokens {
+		// Linux audit writes a command line in hexadecimal: 7066 is "pf".
+		inHex[t] = strings.ToUpper(hex.EncodeToString([]byte(t)))
+	}
 	out := map[string][]map[string]any{}
 	unreadable := map[string]bool{}
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 64<<10), maxLine)
 	for sc.Scan() {
 		line := sc.Text()
-		if !strings.Contains(line, "pf") {
+		if !strings.Contains(line, "pf") && !strings.Contains(line, "7066") {
 			continue
 		}
 		for _, t := range tokens {
-			if !strings.Contains(line, t) || len(out[t]) >= perToken {
+			if (!strings.Contains(line, t) && !strings.Contains(line, inHex[t])) || len(out[t]) >= perToken {
 				continue
 			}
 			var d map[string]any
@@ -296,6 +302,35 @@ func joinAudit(lines []string) []string {
 	return out
 }
 
+// Heard asks the manager about its agent on a machine. That the agent is
+// connected does not say that it sends events.
+func (w *Wazuh) Heard(ctx context.Context, hostname string) (Contact, error) {
+	var a struct {
+		Data struct {
+			Items []struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+				Seen   string `json:"lastKeepAlive"`
+			} `json:"affected_items"`
+		} `json:"data"`
+	}
+	q := url.Values{"name": {hostname}, "select": {"id,status,lastKeepAlive"}}
+	if err := w.call(ctx, http.MethodGet, "/agents?"+q.Encode(), nil, &a); err != nil {
+		return Contact{}, err
+	}
+	if len(a.Data.Items) != 1 {
+		return Contact{}, fmt.Errorf("%w: Wazuh knows %d agents with the name %s", ErrCannot, len(a.Data.Items), hostname)
+	}
+	it := a.Data.Items[0]
+	c := Contact{Cut: it.Status != "active", Detail: "Wazuh lists its agent on this machine as " + strings.ReplaceAll(it.Status, "_", " ")}
+	if t := stamp(it.Seen); c.Cut && !t.IsZero() {
+		c.Detail += ", last heard of at " + t.UTC().Format(time.DateTime) + " UTC"
+	}
+	return c, nil
+}
+
+var _ Hearer = (*Wazuh)(nil)
+var _ Hearer = (*Elastic)(nil)
 var _ SIEM = (*Wazuh)(nil)
 var _ SIEM = (*Elastic)(nil)
 

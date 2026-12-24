@@ -94,7 +94,7 @@ func processesWith(token string) (pids []int, sure bool) { return processesOf(to
 // process shows no environment, or only a part of it, for a moment.
 func processesOf(token, work string, before map[int]bool) (pids []int, sure bool) {
 	self := os.Getpid()
-	want := tokenEnv + "=" + token
+	want := TokenEnv + "=" + token
 	seen := map[int]bool{self: true}
 	parents := map[int]int{self: os.Getppid()}
 	running, hit, inFolder := map[int]bool{}, map[int]bool{}, map[int]bool{}

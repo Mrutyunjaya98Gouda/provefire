@@ -183,6 +183,32 @@ func (e *Elastic) Events(ctx context.Context, tokens []string) (map[string][]Eve
 	return out, err
 }
 
+// Heard finds the newest event of a machine, whatever it is about.
+func (e *Elastic) Heard(ctx context.Context, hostname string) (Contact, error) {
+	if err := e.mayRead(ctx, e.events); err != nil {
+		return Contact{}, err
+	}
+	q := map[string]any{
+		"size": 1, "sort": []any{map[string]any{"@timestamp": map[string]any{"order": "desc", "unmapped_type": "date"}}},
+		"query": map[string]any{"bool": map[string]any{"minimum_should_match": 1, "should": []any{
+			map[string]any{"term": map[string]any{"host.name": hostname}},
+			map[string]any{"term": map[string]any{"host.hostname": hostname}},
+		}}},
+	}
+	var h hits
+	if err := e.es.call(ctx, http.MethodPost, "/"+e.events+"/_search?ignore_unavailable=true&allow_no_indices=true", q, &h); err != nil {
+		return Contact{}, err
+	}
+	if h.TimedOut || h.Shards.Failed > 0 {
+		return Contact{}, fmt.Errorf("elasticsearch searched only a part of %s", e.events)
+	}
+	if len(h.Hits.Hits) == 0 {
+		return Contact{Detail: "Elastic has no event at all with the name " + hostname}, nil
+	}
+	t := stamp(lookup(h.Hits.Hits[0].Source, "@timestamp"))
+	return Contact{Last: t, Detail: "the newest event of this machine in Elastic is from " + t.UTC().Format(time.DateTime) + " UTC"}, nil
+}
+
 // Alerts finds the alerts of Elastic Security.
 func (e *Elastic) Alerts(ctx context.Context, tokens []string) (map[string][]Alert, error) {
 	docs, err := e.search(ctx, ".alerts-security.alerts-"+e.space, tokens)

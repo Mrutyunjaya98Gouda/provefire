@@ -51,12 +51,29 @@ const summary = (rs) => { const c = (s) => rs.filter((r) => r.status === s).leng
 const runs = [["run-4", report(new Date(Date.now() - 36e5), today())], ["run-3", report(start(1, 9, 2), earlier())], ["run-2", report(start(2, 9, 1), earlier())]];
 let running = null, count = 4;
 
+const ACTS = [["program", "Start a program", 'Starts "true", which does nothing.'], ["file", "Create a file in a temporary folder", "Writes one empty file into its own folder, which is removed afterwards."],
+  ["system-file", "Create a file in a system folder", "Writes one empty file, which is removed at once. Cron ignores names with a dot, and the file has no content."], ["network", "Open a network connection inside the computer", "Connects to itself through the loopback address. Nothing leaves the computer and nothing is sent."]];
+const NO = "the permission does not cover it";
+const seenAs = (states) => ACTS.map(([kind, name], i) => ({ kind, drill: "watch-" + kind, name, state: states[i][0], detail: states[i][1] || "it arrived" }));
+const look = (started, front, files) => ({ schema: "blind-spots/1", version: "demo", started: started.toISOString(), finished: started.toISOString(), approval: "Mara Lindt, practice manager for Larkfield Dental, until " + day(97), machines: [front, files],
+  not_tried: ["signing in", "changing accounts", "loading kernel modules", "reading the memory of other programs", "connections to other computers"] });
+const working = (...names) => ({ time: "x", sensors: names.map((name) => ({ id: name, name, state: "running" })) });
+const partly = () => ({ target: FRONT, hostname: FRONT, state: "partly", detail: "not seen: create a file in a temporary folder", kinds: seenAs([["seen"], ["unseen", "it did not arrive, and it is not in the machine's own log"], ["not-permitted", NO], ["seen"]]), sensors_after: working("Linux audit", "Auditbeat") });
+const fine = () => ({ target: FILES, hostname: FILES, state: "watching", detail: "everything that was tried arrived", kinds: seenAs([["seen"], ["seen"], ["not-permitted", NO], ["seen"]]), sensors_after: working("Linux audit", "Auditbeat") });
+const LOST = ["lost", "it is in the machine's own log, but it did not arrive"];
+const halted = () => ({ ...fine(), state: "stopped", detail: "Auditbeat: auditbeat.service should run, but it is failed", kinds: seenAs([LOST, LOST, ["not-permitted", NO], LOST]),
+  sensors_after: { time: "x", sensors: [{ id: "auditd", name: "Linux audit", state: "running" }, { id: "auditbeat", name: "Auditbeat", state: "stopped", detail: "auditbeat.service should run, but it is failed" }] } });
+const lookSummary = (r) => `${r.machines.filter((m) => m.state === "watching").length} of 2 computers are watched`;
+const watches = [["look-2", look(new Date(Date.now() - 30e5), partly(), halted())], ["look-1", look(start(3, 9, 4), partly(), fine())]];
+
 const state = () => ({
   version: "demo", folder: "A folder on your computer", problem: "", ready: true, local: false, plan: "demo", wait_seconds: 300, pack_missing: 0,
   system: { kind: "elastic", needs_secret: true, has_secret: true, secret_name: "API key" },
   machines: [{ name: FRONT }, { name: FILES }],
   permission: { owner: "Larkfield Dental", approved_by: "Mara Lindt, practice manager", from: day(-30), until: day(97), days: 97, state: "active", hosts: [{ name: FRONT, id: "x" }, { name: FILES, id: "x" }] },
   tests: all.map((t) => ({ ...t })), setup: {},
+  watches: watches.map(([name, r]) => ({ name, started: r.started, summary: lookSummary(r) })),
+  activities: ACTS.map(([kind, title, safe]) => ({ id: "watch-" + kind, title, safe, why: "", permitted: kind !== "system-file" })),
   runs: runs.map(([name, r]) => ({ name, started: r.started, summary: summary(r.results) })),
 });
 
@@ -67,6 +84,12 @@ function begin(ids) {
 function step() {
   if (!running) return { running: false };
   const k = running.tick++, machine = k < 7 ? FRONT : FILES, at = k % 7;
+  if (running.watch && (k >= 14 || running.stopping)) {
+    const unknown = (m) => ({ ...m, state: "unknown", detail: "nothing was tried: the check was stopped", kinds: m.kinds.map((x) => ({ ...x, state: "unknown", detail: "it was not tried" })), sensors_after: undefined });
+    watches.unshift(["look-" + ++count, running.stopping ? look(new Date(), unknown(partly()), unknown(fine())) : look(new Date(), partly(), halted())]);
+    running = null;
+    return { running: false };
+  }
   if (k >= 14 || running.stopping) {
     let rs = today().filter((r) => running.ids.includes(r.drill));
     if (running.stopping) rs = rs.map((r) => ({ ...r, status: "inconclusive", chain: {}, diagnosis: undefined, note: "cancelled", seconds_to_alert: undefined }));
@@ -76,7 +99,7 @@ function step() {
     running = null;
     return { running: false };
   }
-  return { running: true, machine, stage: at === 0 ? "connect" : at < 3 ? "test" : at < 6 ? "wait" : "explain", test: running.ids[(k < 7 ? 0 : 2) + at - 1] || running.ids[0], done: k, total: 14,
+  return { running: true, watch: running.watch, machine, stage: at === 0 ? "connect" : at < 3 ? "test" : at < 6 ? "wait" : "explain", test: running.ids[(k < 7 ? 0 : 2) + at - 1] || running.ids[0], done: k, total: 14,
     machines: [{ name: FRONT, state: k < 7 ? "now" : "done" }, { name: FILES, state: k < 7 ? "later" : "now" }] };
 }
 
@@ -85,9 +108,11 @@ window.provefireDemo = async (method, path, body) => {
   const t = body && all.find((x) => x.id === body.test);
   if (path === "state") return state();
   if (path.startsWith("runs/")) return runs.find(([n]) => n === decodeURIComponent(path.slice(5)))[1];
+  if (path.startsWith("blind-spots/")) return watches.find(([n]) => n === decodeURIComponent(path.slice(12)))[1];
   if (path === "run" && method === "GET") return step();
   switch (path) {
     case "run": begin(body.tests); break;
+    case "blind-spots": begin(["watch-program", "watch-file", "watch-program", "watch-file"]); running.watch = true; break;
     case "stop": running.stopping = true; break;
     case "approve": t.state = "approved"; break;
     case "revoke": t.state = "waiting"; break;
