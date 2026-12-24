@@ -7,22 +7,25 @@ sh("powershell", "-NoProfile", "-Command", "Enable-WindowsOptionalFeature -Onlin
 S = r"C:\Windows\System32\Sysmon.exe"
 print(sh(S, "-accepteula", "-i", str(W / "all.xml")).stdout[-300:])
 time.sleep(5)
-for tool in sys.argv[1:]:
-    named = other = none = 0
-    for i in range(20):
-        token = "pf" + secrets.token_hex(8); d = W / token; d.mkdir()
-        t = time.monotonic()
-        # The address belongs to the token, so it is known also when the name is missing.
-        p = subprocess.run([tool, "activity", "network"], cwd=d, env={**os.environ, "PROVEFIRE_TOKEN": token}, capture_output=True, text=True)
-        if p.returncode: print(p.stderr)
-        time.sleep(4)
-        text = sh("wevtutil", "qe", "Microsoft-Windows-Sysmon/Operational", "/q:*[System[(EventID=3)]]", "/rd:true", "/c:80", "/f:xml").stdout
-        events = re.findall(r"<Event .*?</Event>", text, re.S)
-        mine = [e for e in events if token in e]
-        if mine: named += 1
-        else:
-            loop = [e for e in events if re.search(r"DestinationIp'>127\.(?!0\.0\.1<)", e)]
-            new = [e for e in loop if "unknown process" in e]
-            other += bool(new); none += not new
-            if i < 4 and loop: print(re.sub(r"\s+", " ", loop[0])[-900:])
-    print("PROBE", tool, "named", named, "unnamed in the log", other, "nothing", none, flush=True)
+import shutil
+def attempt(tool, delete):
+    token = "pf" + secrets.token_hex(8); d = W / token; d.mkdir()
+    p = subprocess.run([tool, "activity", "network"], cwd=d, env={**os.environ, "PROVEFIRE_TOKEN": token}, capture_output=True, text=True)
+    if p.returncode: print(p.stderr)
+    if delete: shutil.rmtree(d, ignore_errors=True)
+    return token
+if __name__ == "__main__":
+    quick, stays = sys.argv[1:]
+    loads = []
+    for load in (False, True):
+        if load:
+            loads = [subprocess.Popen([sys.executable, '-c', 'while True: pass']) for _ in range(2 * os.cpu_count())]
+        for label, tool, delete in (("quick", quick, False), ("quick+deleted", quick, True), ("stays+deleted", stays, True)):
+            tokens = [attempt(tool, delete) for _ in range(10)]
+            time.sleep(8)
+            text = sh("wevtutil", "qe", "Microsoft-Windows-Sysmon/Operational", "/q:*[System[(EventID=3)]]", "/rd:true", "/c:400", "/f:xml").stdout
+            events = re.findall(r"<Event .*?</Event>", text, re.S)
+            named = sum(any(t in e for e in events) for t in tokens)
+            unknown = sum("unknown process" in e for e in events)
+            print("PROBE", "busy" if load else "idle", label, "named", named, "of", len(tokens), "- all events", len(events), "unknown process", unknown, flush=True)
+    for x in loads: x.terminate()

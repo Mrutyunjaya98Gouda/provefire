@@ -2,7 +2,7 @@
 """Lets systemd start the daily check of a real alarm system, and looks at the
 mail that a person would get. Needs lab/up.sh and a machine with systemd, on
 which it plans the check for a moment. Usage: sudo daily.py"""
-import base64, email, json, pathlib, shutil, socketserver, subprocess, sys, threading, time
+import base64, email, json, os, pathlib, shutil, socketserver, subprocess, sys, threading, time
 from faults import LAB, PASSWORD, TOOL, pipeline, rule
 
 HOME = pathlib.Path("/etc/provefire-lab")
@@ -27,7 +27,7 @@ class Mail(socketserver.StreamRequestHandler):
 
 
 def tool(*args, code=0):
-    p = subprocess.run([PROGRAM, *args], env={"ELASTIC_PASSWORD": PASSWORD}, capture_output=True, text=True)
+    p = subprocess.run([PROGRAM, *args], env={**os.environ, "ELASTIC_PASSWORD": PASSWORD}, capture_output=True, text=True)
     print("$ provefire", *args, "\n" + p.stdout + p.stderr, flush=True)
     if p.returncode != code:
         raise SystemExit(f"ended with {p.returncode}, not {code}")
