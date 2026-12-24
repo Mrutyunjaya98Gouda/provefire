@@ -10,7 +10,7 @@
 | 4. Tests | Open | Unit, failure and end-to-end tests, `lab/`. Branch coverage was not measured. Only the drill parser is fuzzed |
 | 5. Failure | Open | Killed agent, lost connection and wrong SIEM login are tested. A full disk is not |
 | 6. Build | Passed | `go build`, one dependency, locked in `go.sum` |
-| 7. CI | Open | The workflow is written and has never run: there is no repository yet |
+| 7. CI | Open | The workflow runs in the first pull request. It has not run on `main` |
 | 8. Supply chain | Open | No CodeQL, SBOM or provenance yet |
 | 9. Operation | Open | Cleanup after a crash is tested. No upgrade test |
 | 10. Performance | Open | Not measured |
