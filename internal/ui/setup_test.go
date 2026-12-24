@@ -228,6 +228,7 @@ func TestWazuhSetup(t *testing.T) {
 		t.Errorf("%+v", st.Setup)
 	}
 	in.AlertsSSH, in.Machines[0].Kept = "", true
+	in.Seen = st.Setup.Seen
 	if code, text := s.post("setup", in, nil); code != 200 {
 		t.Fatalf("%d %s", code, text)
 	}

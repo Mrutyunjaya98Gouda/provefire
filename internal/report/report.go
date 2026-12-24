@@ -26,13 +26,21 @@ var Formats = map[string]func(io.Writer, *check.Report) error{
 	"text": Text, "json": JSON, "junit": JUnit, "markdown": Markdown, "html": HTML, "navigator": Navigator,
 }
 
-// Clean removes control characters, which could rewrite a terminal.
+// Hidden reports whether a person would not see a character. Some count as
+// letters or marks, although they are drawn as nothing.
+func Hidden(r rune) bool {
+	return !unicode.IsPrint(r) || strings.ContainsRune("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0", r) ||
+		r >= 0x180b && r <= 0x180f || r >= 0xfe00 && r <= 0xfe0f || r >= 0xe0000 && r <= 0xe0fff
+}
+
+// Clean removes control characters, which could rewrite a terminal, and others
+// that nobody sees.
 func Clean(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
 			return ' '
 		}
-		if !unicode.IsPrint(r) {
+		if Hidden(r) {
 			return '\uFFFD'
 		}
 		return r

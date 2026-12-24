@@ -111,10 +111,11 @@ type stateJSON struct {
 }
 
 type systemJSON struct {
-	Kind        string `json:"kind"`
-	NeedsSecret bool   `json:"needs_secret"`
-	HasSecret   bool   `json:"has_secret"`
-	SecretName  string `json:"secret_name"`
+	Goes        []string `json:"goes"` // the addresses that get the secret
+	Kind        string   `json:"kind"`
+	NeedsSecret bool     `json:"needs_secret"`
+	HasSecret   bool     `json:"has_secret"`
+	SecretName  string   `json:"secret_name"`
 }
 
 type machineJSON struct {
@@ -151,6 +152,7 @@ type testJSON struct {
 	Rule       string   `json:"rule"`
 	RuleName   string   `json:"rule_name"`
 	Techniques []string `json:"techniques"`
+	Machines   []string `json:"machines"` // where it would run
 }
 
 type runJSON struct {
@@ -202,7 +204,9 @@ func (a *app) state(context.Context, nothing) (any, error) {
 				a.summaries[n] = "This result cannot be read"
 			} else {
 				c := report.Counts(rep)
-				a.summaries[n] = fmt.Sprintf("%d went off, %d did not, %d without a clear answer", c[check.StatusDetected], c[check.StatusMissed], c[check.StatusInconclusive])
+				// A status that this version does not know is no answer either.
+				open := len(rep.Results) - c[check.StatusDetected] - c[check.StatusMissed] - c[check.StatusQuiet] - c[check.StatusFalseAlarm]
+				a.summaries[n] = fmt.Sprintf("%d went off, %d did not, %d without a clear answer", c[check.StatusDetected], c[check.StatusMissed], open)
 				if w := c[check.StatusFalseAlarm]; w > 0 {
 					a.summaries[n] += fmt.Sprintf(", %d by mistake", w)
 				}
@@ -252,6 +256,14 @@ func (a *app) system(s *check.Suite) systemJSON {
 	case s.SIEM.Wazuh != nil:
 		out.Kind = "wazuh"
 	}
+	switch {
+	case name == "":
+	case s.SIEM.Elastic != nil:
+		out.Goes = []string{s.SIEM.Elastic.Elasticsearch, s.SIEM.Elastic.Kibana}
+	case s.SIEM.Wazuh != nil:
+		out.Goes = []string{s.SIEM.Wazuh.API}
+	}
+	out.Goes = slices.Compact(out.Goes)
 	out.HasSecret = name != "" && a.getenv(s, a.secret)(name) != ""
 	return out
 }
@@ -273,17 +285,25 @@ func (a *app) permission(s *scope.Scope) permissionJSON {
 }
 
 func (a *app) test(f *files, d *drill.Drill) testJSON {
-	t := testJSON{ID: d.ID, Title: clean(d.Name), About: clean(d.Why), Risk: d.Risk, Safe: clean(d.Safe), Why: clean(d.Why), SHA256: d.Digest, Techniques: d.Techniques, Extra: []string{}}
+	t := testJSON{ID: d.ID, Title: clean(d.Name), About: clean(d.Why), Risk: d.Risk, Safe: clean(d.Safe), Why: clean(d.Why), SHA256: d.Digest, Techniques: d.Techniques, Extra: []string{}, Machines: []string{}}
 	if title, about, ok := atomic.Describe(d); ok {
 		t.Title, t.About = title, about
 	}
 	t.Command, t.Extra = describe(d)
 	t.State, t.Reason = approval(f.scope, d)
+	var rules, names []string
 	for _, c := range f.suite.Checks {
-		if c.Drill == d.ID {
-			t.Rule, t.RuleName = c.Rule, a.ruleNames[c.Rule]
+		if c.Drill != d.ID {
+			continue
+		}
+		rules, names = append(rules, clean(c.Rule)), append(names, cmp.Or(a.ruleNames[c.Rule], clean(c.Rule)))
+		for _, m := range f.suite.Targets {
+			if (len(c.Targets) == 0 || slices.Contains(c.Targets, m.Name)) && !slices.Contains(t.Machines, m.Name) {
+				t.Machines = append(t.Machines, m.Name)
+			}
 		}
 	}
+	t.Rule, t.RuleName = strings.Join(rules, ", "), strings.Join(names, ", ")
 	return t
 }
 
@@ -314,7 +334,7 @@ func clean(s string) string {
 		if r == '\t' {
 			return ' '
 		}
-		if !unicode.IsPrint(r) {
+		if report.Hidden(r) {
 			return '\uFFFD'
 		}
 		return r
@@ -349,7 +369,21 @@ func describe(d *drill.Drill) (command string, extra []string) {
 			say("it creates %q, which is removed afterwards", c)
 		}
 	}
+	if strange := foreign(b.String() + strings.Join(extra, "")); len(strange) > 0 {
+		extra = append(extra, "Careful: it contains characters outside the English alphabet, which can look like others: "+strings.Join(strange, ", "))
+	}
 	return b.String(), extra
+}
+
+// foreign names each character that is not plain ASCII.
+func foreign(s string) []string {
+	var out []string
+	for _, r := range s {
+		if x := fmt.Sprintf("%c (%U)", r, r); r >= 0x80 && !slices.Contains(out, x) {
+			out = append(out, x)
+		}
+	}
+	return out
 }
 
 // show writes a command in a form that cannot be misread: a shell script as it
@@ -361,7 +395,7 @@ func show(run []string) string {
 	out := make([]string, len(run))
 	for i, x := range run {
 		out[i] = x
-		if x == "" || strings.ContainsFunc(x, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(`"'\`, r) }) {
+		if x == "" || strings.ContainsFunc(x, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune("\"'\\`$&|;<>()*?[]{}#~!", r) }) {
 			out[i] = fmt.Sprintf("%q", x)
 		}
 	}

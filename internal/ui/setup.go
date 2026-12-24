@@ -3,8 +3,8 @@ package ui
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/tls"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -41,6 +41,9 @@ type Setup struct {
 	Until         string    `json:"until"`
 	// OtherHosts are named in the permission, but by no machine here.
 	OtherHosts []string `json:"other_hosts,omitempty"`
+	// Seen stands for the present setup that the page showed. A new one replaces
+	// only that. It is empty before the first setup.
+	Seen string `json:"seen"`
 }
 
 // Machine is one computer to test. Kept is set for one that is in the suite
@@ -243,7 +246,18 @@ func readSetup(f *files) Setup {
 			s.OtherHosts = append(s.OtherHosts, h.Hostname)
 		}
 	}
+	b, _ := json.Marshal([]any{s, f.scope.Hosts}) // plain text, so this cannot fail
+	sum := sha256.Sum256(b)
+	s.Seen = hex.EncodeToString(sum[:])
 	return s
+}
+
+// servers are the addresses that the setup names.
+func (s Setup) servers() []string {
+	if s.Kind == "wazuh" {
+		return []string{strings.TrimSpace(s.API)}
+	}
+	return []string{strings.TrimSpace(s.Elasticsearch), strings.TrimSpace(s.Kibana)}
 }
 
 // present returns the bytes of the suite, or none before the first setup.
@@ -272,16 +286,23 @@ func (a *app) connect(ctx context.Context, in Setup) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	if in.Pin == "" && in.CAFile == "" {
+		// All servers show their certificate before one gets the secret.
+		meet, cancel := context.WithTimeout(ctx, probeTimeout)
+		defer cancel()
+		for _, server := range in.servers() {
+			if stranger, err := siem.Meet(meet, server); err != nil {
+				return nil, plain(err)
+			} else if stranger != nil {
+				return stranger, nil
+			}
+		}
+	}
 	_, address, _ := secretSource(su)
 	if in.Secret != "" {
 		h = held{in.Secret, address}
 	}
 	if err := a.tryOut(ctx, su, h); err != nil {
-		var bad *tls.CertificateVerificationError
-		if errors.As(err, &bad) && in.Pin == "" && in.CAFile == "" && len(bad.UnverifiedCertificates) > 0 {
-			sum := sha256.Sum256(bad.UnverifiedCertificates[0].Raw)
-			return map[string]string{"pin": hex.EncodeToString(sum[:])}, nil
-		}
 		return nil, plain(err)
 	}
 	a.mu.Lock()
@@ -338,6 +359,8 @@ func (a *app) tryOut(ctx context.Context, su *check.Suite, h held) error {
 
 type secretIn struct {
 	Secret string `json:"secret"`
+	// Plan is what the person has seen, with the address that gets the secret.
+	Plan string `json:"plan"`
 }
 
 func (a *app) setSecret(ctx context.Context, in secretIn) (any, error) {
@@ -349,6 +372,9 @@ func (a *app) setSecret(ctx context.Context, in secretIn) (any, error) {
 	a.mu.Unlock()
 	if err != nil {
 		return nil, err
+	}
+	if in.Plan != f.plan {
+		return nil, errChanged
 	}
 	_, address, _ := secretSource(f.suite)
 	h := held{in.Secret, address}
@@ -410,6 +436,13 @@ func (a *app) setup(_ context.Context, in Setup) (any, error) {
 	raw, f, err := a.present()
 	if err != nil {
 		return nil, err
+	}
+	seen := ""
+	if f != nil {
+		seen = readSetup(f).Seen
+	}
+	if in.Seen != seen {
+		return nil, errChanged
 	}
 	if len(in.Machines) == 0 {
 		return nil, errors.New("add at least one computer")

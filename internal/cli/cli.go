@@ -229,18 +229,21 @@ func (e Env) plan(_ context.Context, args []string) (int, error) {
 
 func (e Env) planVariants(kind string, vs []drill.Variant) {
 	for _, v := range vs {
-		fmt.Fprintf(e.Out, "  %-10s %s: %q\n", kind, v.ID, v.Run)
+		fmt.Fprintf(e.Out, "  %-10s %s: %s\n", kind, v.ID, quoted(v.Run))
 		for _, x := range v.Prepare {
-			fmt.Fprintf(e.Out, "             first: %q\n", x)
+			fmt.Fprintf(e.Out, "             first: %s\n", quoted(x))
 		}
 		for _, x := range v.Env {
-			fmt.Fprintf(e.Out, "             with %q\n", x)
+			fmt.Fprintf(e.Out, "             with %s\n", quoted(x))
 		}
 		for _, x := range v.Creates {
-			fmt.Fprintf(e.Out, "             creates and removes %q\n", x)
+			fmt.Fprintf(e.Out, "             creates and removes %s\n", quoted(x))
 		}
 	}
 }
+
+// quoted shows words with their limits, and nothing that hides.
+func quoted(x any) string { return report.Clean(fmt.Sprintf("%q", x)) }
 
 func (e Env) doctor(ctx context.Context, args []string) (int, error) {
 	p, err := one(args, "suite file")

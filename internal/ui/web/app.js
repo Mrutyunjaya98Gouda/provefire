@@ -18,7 +18,10 @@ function h(tag, attrs, ...kids) {
   put(e, ...kids);
   return e;
 }
-const put = (e, ...kids) => e.append(...kids.flat(9).filter((x) => x !== undefined && x !== null && x !== false));
+// visible replaces characters that nobody sees, for example those that turn the
+// direction of the text and so make it say something else.
+const visible = (s) => String(s).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\u115F\u1160\u2800\u3164\uFFA0]|\p{Variation_Selector}|\u034F/gu, (c) => (c === "\n" || c === "\t" ? c : "\uFFFD"));
+const put = (e, ...kids) => e.append(...kids.flat(9).filter((x) => x !== undefined && x !== null && x !== false).map((x) => (x instanceof Node ? x : visible(x))));
 const PATHS = { tick: "M5 12.5l5 5L19 7", cross: "M6 6l12 12M18 6L6 18", ask: "M8.5 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.4M12 18.6v.1",
   bell: "M12 3a5.500 5.500 0 0 0-5.500 5.500v5L4.500 17h15l-2-3.500v-5A5.500 5.500 0 0 0 12 3zM9.700 18.500a2.300 2.300 0 0 0 4.600 0z" };
 function icon(name) {
@@ -46,12 +49,29 @@ if (!demo) {
 }
 let gone = "";
 
+// After the end of ProveFire, a program of another user of this computer can
+// answer at the same address. So the page first asks for something that only
+// the real one can calculate, and sends its secret after that. Browsers have
+// the calculation for pages of this computer. An old one without it goes on.
+const hex = (bytes) => Array.from(new Uint8Array(bytes), (b) => b.toString(16).padStart(2, "0")).join("");
+let proofKey;
+async function real() {
+  if (!crypto.subtle) return true;
+  const text = new TextEncoder(), nonce = hex(crypto.getRandomValues(new Uint8Array(32)));
+  proofKey ||= crypto.subtle.importKey("raw", text.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const res = await fetch("hello?n=" + nonce, { cache: "no-store", credentials: "omit", redirect: "error" });
+  const want = hex(await crypto.subtle.sign("HMAC", await proofKey, text.encode(`provefire ${location.host} ${nonce}`)));
+  return (await res.json()).proof === want;
+}
+const lost = () => stop("This tab is not connected to ProveFire", "Use the tab that ProveFire opened, or the address that it shows in its window.");
+
 async function api(method, path, body) {
   if (demo) return window.provefireDemo(method, path, body);
   if (gone) throw new Error(gone);
-  let res;
+  let res, same;
   try {
-    res = await fetch("api/" + path, {
+    same = await real();
+    if (same) res = await fetch("api/" + path, {
       method, cache: "no-store", credentials: "omit", redirect: "error",
       headers: { Authorization: "Bearer " + secret, ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
@@ -61,8 +81,8 @@ async function api(method, path, body) {
     stop("ProveFire is not running any more", "Close this tab. To continue, start ProveFire again. A test that was running has been stopped and cleaned up.");
     throw new Error(gone);
   }
-  if (res.status === 401) {
-    stop("This tab is not connected to ProveFire", "Use the tab that ProveFire opened, or the address that it shows in its window.");
+  if (!same || res.status === 401) {
+    lost();
     throw new Error(gone);
   }
   const type = res.headers.get("Content-Type") || "";
@@ -113,6 +133,8 @@ const FINE = ["The alarm works", "The test ran, and the right alarm went off.", 
 const QUIET = ["No alarm, as it should be", "This was an everyday action that only looks similar. The alarm stayed quiet.", ""];
 
 const LABEL = { detected: "Went off", missed: "Did not go off", inconclusive: "No clear answer", quiet: "Stayed quiet, as it should", "false-alarm": "Went off by mistake" };
+// A word that this version does not know is no answer.
+const labelFor = (status) => (Object.hasOwn(LABEL, status) ? LABEL[status] : LABEL.inconclusive);
 
 function meaning(r) {
   if (r.status === "detected") return FINE;
@@ -145,7 +167,7 @@ const seconds = (s) => (s < 90 ? n(Math.max(0, Math.round(s)), "second") : n(Mat
 function outcome(r) {
   const small = r.status === "detected" && r.seconds_to_alert != null ? "after " + seconds(r.seconds_to_alert)
     : r.known_gap ? "accepted for now" : "";
-  return h("span.result." + r.status, null, LABEL[r.status] || r.status, small && h("small", null, small));
+  return h("span.result." + (Object.hasOwn(LABEL, r.status) ? r.status : "inconclusive"), null, labelFor(r.status), small && h("small", null, small));
 }
 // evidence is what the engine saw, in its own words.
 function evidence(r) {
@@ -164,15 +186,17 @@ const n = (k, one, many) => k + " " + (k === 1 ? one : many || one + "s");
 
 function headline(rep) {
   const as = rep.results.filter(isAttack), count = (s) => rep.results.filter((r) => r.status === s).length;
-  const missed = count("missed"), open = count("inconclusive"), wrong = count("false-alarm"), on = count("detected"), still = count("quiet");
+  const missed = count("missed"), wrong = count("false-alarm"), on = count("detected"), still = count("quiet");
+  const open = rep.results.length - missed - wrong - on - still, away = rep.hosts.filter((x) => x.error).length;
   let title;
   if (missed) title = missed === as.length ? (missed === 1 ? "The alarm did not go off" : "None of the alarms went off") : `${missed} of ${as.length} alarms did not go off`;
   else if (open) title = open === rep.results.length ? "There is no clear answer yet" : `${n(open, "test")} gave no clear answer`;
   else if (wrong) title = n(wrong, "alarm") + " went off by mistake";
+  else if (away) title = n(away, "computer") + " could not be tested";
   else if (!as.length) title = "No alarm was tested";
   else title = as.length === 1 ? "The alarm went off" : `All ${as.length} alarms went off`;
   const more = [];
-  if (on && (missed || open || wrong)) more.push(on === 1 ? "1 alarm works." : `${on} alarms work.`);
+  if (on && (missed || open || wrong || away)) more.push(on === 1 ? "1 alarm works." : `${on} alarms work.`);
   if (missed && open) more.push(`${n(open, "test")} gave no clear answer, so ${open === 1 ? "it does" : "they do"} not count as working.`);
   if (missed + open && wrong) more.push(n(wrong, "alarm") + " went off by mistake.");
   if (still) more.push(`${n(still, "everyday action")} raised no alarm, as it should be.`);
@@ -228,10 +252,10 @@ function message(r, rep) {
   const [what, , todo] = meaning(r);
   return ["Hello,", "",
     `ProveFire tested the alarm for "${labelOf(r)}" on ${r.target} on ${new Date(rep.started).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })}.`, "",
-    `Result: ${LABEL[r.status]}. ${what}.`,
+    `Result: ${labelFor(r.status)}. ${what}.`,
     evidence(r) && `What ProveFire saw: ${evidence(r)}.`,
     `Alarm rule: ${r.rule}`, "",
-    todo && "Next step: " + todo, "", "Thank you"].filter((x) => typeof x === "string").join("\n").replace(/\n{3,}/g, "\n\n");
+    todo && "Next step: " + todo, "", "Thank you"].filter((x) => typeof x === "string").map(visible).join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 // ---- pages ------------------------------------------------------------------
@@ -270,34 +294,43 @@ function changes(now, before) {
   for (const r of now.results) {
     const old = was.get(keyOf(r));
     was.delete(keyOf(r));
-    if (old && old.status !== r.status) out.push([good(old) ? "Worse" : good(r) ? "Better" : "Changed", labelOf(r) + ", " + r.target, LABEL[old.status].toLowerCase() + " before"]);
+    if (old && old.status !== r.status) out.push([good(old) ? "Worse" : good(r) ? "Better" : "Changed", labelOf(r) + ", " + r.target, labelFor(old.status).toLowerCase() + " before"]);
   }
-  for (const r of was.values()) out.push(["Not tested", labelOf(r) + ", " + r.target, LABEL[r.status].toLowerCase() + " before"]);
+  for (const r of was.values()) out.push(["Not tested", labelOf(r) + ", " + r.target, labelFor(r.status).toLowerCase() + " before"]);
   return out;
 }
 
 async function results(name) {
   if (!S.ready) return welcome();
   if (!S.runs.length) return firstSteps();
-  const i = Math.max(0, S.runs.findIndex((x) => x.name === name)), run = S.runs[i], rep = await report(run.name);
+  const i = Math.max(0, S.runs.findIndex((x) => x.name === name)), run = S.runs[i], rep = await tryReport(run.name);
+  if (!rep) return unreadable(run);
   const [title, more] = headline(rep);
   const bad = rep.results.map((r, k) => [r, k]).filter(([r]) => !good(r) && !r.known_gap);
-  const before = S.runs[i + 1] && changes(rep, await report(S.runs[i + 1].name));
+  const older = S.runs[i + 1] && await tryReport(S.runs[i + 1].name), before = older && changes(rep, older);
   const all = S.tests.filter((t) => t.rule).length, ran = new Set(rep.results.map((r) => r.drill)).size;
   return [title, field(h("h1", null, title), h("p.lead", null, more), h("p.note", null, `${cap(when(rep.started))}. Tested by permission of ${rep.approval}.`,
     i === 0 && ran < all && ` ${ran} of your ${all} tests were part of this run.`), board(rep, run.name)),
   body(h(".stack", null, warnings(rep)), h(".split", null,
-    h("section.stack", null, h("h2", null, bad.length ? "What to do next" : "Nothing to fix"),
+    h("section.stack", null, h("h2", null, bad.length ? "What to do next" : allTested(rep) ? "Nothing to fix" : "Not everything was tested"),
       bad.length ? h("ul.todo", null, bad.map(([r, k]) => {
         const [what, text, todo] = meaning(r), b = h("button.quiet", { type: "button" }, "Copy a message for IT");
         b.addEventListener("click", () => copy(message(r, rep), b));
         return h("li", null, h("h3", null, labelOf(r) + " on " + r.target), h("p", null, h("strong", null, what + ". "), text), r.status === "inconclusive" && evidence(r) && h("p", null, "Reason: " + evidence(r) + "."), h("p", null, todo), h(".row", null, b, link(`run/${run.name}/${k}`, "", "See the details")));
-      })) : h("p", null, "Alarms can break silently, for example after an update. Run the check again regularly.")),
+      })) : h("p", null, !allTested(rep) ? "Remove the reason above, then run the check again." : "Alarms can break silently, for example after an update. Run the check again regularly.")),
     h("aside.stack", null,
       before && h(".side.stack.tight", null, h("h2", null, "Since the run before"),
         before.length ? h("ul", null, before.map(([w, a, b]) => h("li", null, h("strong", null, w + ": "), a + " ", h("span.muted", null, "(" + b + ")")))) : h("p", null, "Nothing changed.")),
-      h(".side.stack.tight", null, h("h2", null, "Earlier runs"),
-        h("ul", null, S.runs.slice(0, 8).map((x) => h("li", null, link("results/" + x.name, "", cap(when(x.started))), h(".muted", null, x.summary))))))))];
+      h(".side.stack.tight", null, h("h2", null, "Earlier runs"), runList()))))];
+}
+const runList = () => h("ul", null, S.runs.slice(0, 8).map((x) => h("li", null, link("results/" + x.name, "", cap(when(x.started))), h(".muted", null, x.summary))));
+const allTested = (rep) => rep.results.length > 0 && !rep.hosts.some((x) => x.error);
+
+// A file that is damaged must not hide the others or stop a new check.
+const tryReport = (name) => report(name).catch(() => null);
+function unreadable(run) {
+  return ["This result cannot be read", field(h("h1", null, "This result cannot be read"), h("p.lead", null, `The file of the run from ${when(run.started)} is damaged or from another version. It says nothing about your alarms.`)),
+    body(h(".stack", null, h("p", null, "The file is ", h("code", null, run.name + ".json"), " in the folder results of ", h("code", null, S.folder)), h(".row", null, link("check", ".btn", "Run a new check")), h("h2", null, "All runs"), runList()))];
 }
 
 async function alarm(name, k) {
@@ -306,7 +339,7 @@ async function alarm(name, k) {
   const [what, text, todo] = meaning(r), t = S.tests.find((x) => x.id === r.drill), msg = message(r, rep);
   const copyButton = h("button", { type: "button" }, "Copy the message");
   copyButton.addEventListener("click", () => copy(msg, copyButton));
-  return [labelOf(r), field(h("p", null, link("results/" + name, "", "Back to the results")), h("h1", null, labelOf(r)), h("p.lead", null, `${LABEL[r.status]} on ${r.target}, ${when(rep.started)}`),
+  return [labelOf(r), field(h("p", null, link("results/" + name, "", "Back to the results")), h("h1", null, labelOf(r)), h("p.lead", null, `${labelFor(r.status)} on ${r.target}, ${when(rep.started)}`),
     h(".big", null, track(r), h(".cols", { "aria-hidden": "true" }, STATIONS.map(([x]) => h("span", null, x))))),
   body(h(".split", null, h(".stack", null, h("h2", null, what), h("p", null, text),
     evidence(r) && h(".alert.plain", null, h("h3", null, "What ProveFire saw"), h("p", null, evidence(r) + ".")),
@@ -347,7 +380,7 @@ async function check(only) {
   progress = await api("GET", "run");
   if (progress.running) return running();
   const can = S.tests.filter((t) => t.state === "approved" && t.rule), cannot = S.tests.filter((t) => !can.includes(t));
-  const last = S.runs.length ? await report(S.runs[0].name) : null;
+  const last = S.runs.length ? await tryReport(S.runs[0].name) : null;
   const failed = new Set(last ? last.results.filter((r) => !good(r)).map((r) => r.drill) : []);
   const chosen = new Set(can.filter((t) => !only || only === t.id || (only === "again" && failed.has(t.id))).map((t) => t.id));
   const permitted = S.permission.state === "active", secretOK = !S.system.needs_secret || S.system.has_secret;
@@ -355,8 +388,12 @@ async function check(only) {
     await api("POST", "run", { tests: [...chosen], plan: S.plan });
     await show();
   });
+  const where = h("dd");
   const text = () => {
-    go[0].textContent = chosen.size ? `Run ${n(chosen.size, "test")} on ${n(S.machines.length, "computer")}` : "Choose at least one test";
+    // A test can be meant for some of the computers only.
+    const names = S.machines.map((m) => m.name).filter((m) => can.some((t) => chosen.has(t.id) && (!t.machines || t.machines.includes(m))));
+    go[0].textContent = chosen.size ? `Run ${n(chosen.size, "test")} on ${n(names.length, "computer")}` : "Choose at least one test";
+    where.textContent = names.join(", ") || "Nowhere yet";
     go[0].disabled = !chosen.size || !permitted || !secretOK;
   };
   const list = h("ul.list", null, can.map((t) => {
@@ -365,7 +402,7 @@ async function check(only) {
     return h("li", null, h("label.item", null, box, h("span", null, h("b", null, t.title), h("br"), h("span.muted", null, t.about)), failed.has(t.id) && h("span.badge.stop-it", null, "Not fine last time")));
   }));
   text();
-  return ["Run a check", field(h("h1", null, "Run a check"), h("p.lead", null, "Each test runs once on each computer. Then ProveFire waits for the alarm, cleans up and explains the result.")),
+  return ["Run a check", field(h("h1", null, "Run a check"), h("p.lead", null, "Each test runs once on each computer that it is for. Then ProveFire waits for the alarm, cleans up and explains the result.")),
     body(h(".split", null, h(".stack", null,
       !permitted && h(".alert", { role: "alert" }, h("h3", null, "The permission is not valid today"), h("p", null, permissionText()), link("setup/3", "", "Write a new permission")),
       !secretOK && secretForm(),
@@ -373,15 +410,15 @@ async function check(only) {
       cannot.length > 0 && h("p.muted", null, `${n(cannot.length, "test")} ${cannot.length === 1 ? "is" : "are"} not ready, so ${cannot.length === 1 ? "it" : "they"} cannot run. `, link("tests", "", "See why")),
       h(".row", null, go[0], failed.size > 0 && only !== "again" && link("check/again", ".btn.quiet", "Choose only what was not fine")), go[1]),
     h("aside.side.stack", null, h("h2", null, "What will happen"),
-      h("dl.facts", null, h("dt", null, "Where"), h("dd", null, S.machines.map((m) => m.name).join(", ")), h("dt", null, "Allowed by"), h("dd", null, S.permission.approved_by), h("dt", null, "Longest wait"), h("dd", null, seconds(S.wait_seconds) + " for each computer")),
+      h("dl.facts", null, h("dt", null, "Where"), where, h("dt", null, "Allowed by"), h("dd", null, S.permission.approved_by), h("dt", null, "Longest wait"), h("dd", null, seconds(S.wait_seconds) + " for each computer")),
       h("p", null, "Your colleagues may see the alarms. Tell them before you start."),
       h("details", null, h("summary", null, "Show every command"), h("div.stack", null, can.map((t) => h("div.stack.tight", null, h("h3", null, t.title), h("pre", null, t.command))))))))];
 }
 
 function secretForm() {
   const key = h("input", { id: "secret", type: "password", autocomplete: "off", spellcheck: "false" });
-  const save = busy("Use it", "", async () => { await api("POST", "secret", { secret: key.value }); say("Connected"); await show(); });
-  return h(".alert.plain.stack", null, h("h3", null, `${systemName()} needs your ${S.system.secret_name}`), h("p", null, "ProveFire forgets it when it closes and never writes it to a file."),
+  const save = busy("Use it", "", async () => { await api("POST", "secret", { secret: key.value, plan: S.plan }); say("Connected"); await show(); });
+  return h(".alert.plain.stack", null, h("h3", null, `${systemName()} needs your ${S.system.secret_name}`), h("p", null, "It goes only to ", h("strong", null, (S.system.goes || []).join(" and ") || systemName()), ". ProveFire forgets it when it closes and never writes it to a file."),
     h(".f", null, h("label", { for: "secret" }, cap(S.system.secret_name)), key), h(".row", null, save[0]), save[1]);
 }
 
@@ -496,7 +533,8 @@ function input(key, label, o = {}) {
   i.addEventListener("input", () => {
     draft[key] = i.value;
     // A confirmed fingerprint belongs to one server only.
-    if (ADDRESSES.includes(key)) draft.pin = draft.pin_offer = "";
+    if (ADDRESSES.includes(key)) draft.pin = draft.offer = "";
+    if (ADDRESSES.includes(key) || key === "user") draft.connected = false; // the key was for another address
   });
   if (o.value && !draft[key]) draft[key] = o.value;
   return h(".f", null, h("label", { for: "f-" + key }, label + (o.optional ? " (optional)" : "")), i, o.help && h("small", null, o.help));
@@ -508,7 +546,7 @@ function radios(key, label, options) {
     return h("label", null, i, h("span", null, h("b", null, a), h("br"), h("span.muted", null, b)));
   })));
 }
-const FIELDS = ["kind", "elasticsearch", "kibana", "index", "space", "login", "user", "api", "alerts_ssh", "ca_file", "pin", "owner", "approved_by", "until"];
+const FIELDS = ["kind", "elasticsearch", "kibana", "index", "space", "login", "user", "api", "alerts_ssh", "ca_file", "pin", "owner", "approved_by", "until", "seen"];
 const settings = (more) => ({ ...Object.fromEntries(FIELDS.map((k) => [k, draft[k] || ""])), ...more });
 const ADDRESSES = ["elasticsearch", "kibana", "api", "ca_file"];
 const iso = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
@@ -517,19 +555,34 @@ const later = (days) => { const d = new Date(); d.setDate(d.getDate() + days); r
 function prefill() {
   if (draft.filled || !S) return;
   draft.filled = true;
-  if (S.ready) Object.assign(draft, S.setup, { machines: S.setup.machines || [] });
+  if (S.ready) Object.assign(draft, S.setup, { machines: S.setup.machines || [], other_hosts: S.setup.other_hosts || [] });
   if (demo) Object.assign(draft, window.provefireDemo.setup);
 }
+
+// consent is what the person agrees to with the tick in step 3. If something of
+// it changes, they are asked again, also after the back button of the browser.
+const covered = () => [...draft.machines.map((m) => m.name), ...(draft.other_hosts || [])];
+const consent = () => JSON.stringify([covered(), draft.owner, draft.approved_by, draft.until]);
+const CERTIFICATE = { unknown: "Its certificate is not from a public authority, which is normal for a company's own server.",
+  name: "Its certificate is made out for another address. Some company servers are set up like this, but it can also mean that this is another server.",
+  expired: "Its certificate is not valid today. Ask your IT team to renew it. Continue only if they tell you to." };
 
 function setup(step) {
   prefill();
   if (step) draft.step = Math.min(4, Math.max(1, Number(step) || 1));
+  if (draft.step === 4 && draft.agreed !== consent()) {
+    draft.step = 3;
+    history.replaceState(null, "", "#/setup/3"); // "Continue" then leads to a new address
+  }
   const to = (k) => { draft.step = k; location.hash = "#/setup/" + k; };
   const form = h("form", null), bad = h(".alert", { role: "alert", hidden: true });
   const fail = (text) => { bad.textContent = text; bad.hidden = !text; };
   const submit = (label, work) => {
     const b = h("button", null, label);
-    form.addEventListener("submit", async (e) => { e.preventDefault(); b.disabled = true; fail(""); try { await work(); } catch (x) { fail(x.message); } b.disabled = false; });
+    form.addEventListener("submit", async (e) => { e.preventDefault(); b.disabled = true; fail(""); try { await work(); } catch (x) {
+      if (x.changed) { draft.filled = false; draft.step = 1; draft.agreed = ""; notice = ["Nothing was saved", x.message]; location.hash = "#/setup/1"; await show(); return; }
+      fail(x.message);
+    } b.disabled = false; });
     return h(".row", null, b, draft.step > 1 && h("button.link", { type: "button", onclick: () => to(draft.step - 1) }, "Back"));
   };
   let intro = "";
@@ -546,13 +599,13 @@ function setup(step) {
     put(form, input("secret", elastic && draft.login === "key" ? "API key" : "Password", { type: "password", help: "ProveFire forgets it when it closes and never writes it to a file." + (draft.connected ? " Leave it empty to keep the one you entered before." : ""), keep: Boolean(draft.connected) }));
     put(form, h("details", { open: Boolean(draft.ca_file || (draft.space && draft.space !== "default")) }, h("summary", null, "More settings"), h(".stack", null, elastic && input("space", "Kibana space", { optional: true, placeholder: "default" }),
       input("ca_file", "File with your company's certificate authority", { optional: true, placeholder: "ca.pem", help: "Only if the server's certificate is not from a public authority." }))));
-    if (draft.pin_offer) put(form, h(".alert.plain.stack", null, h("h3", null, "Is this really your server?"), h("p", null, "Its certificate is not from a public authority, which is normal for a company's own server. Ask your IT team whether this fingerprint is right. Your password was not sent yet."), h("code", null, draft.pin_offer),
+    if (draft.offer) put(form, h(".alert.plain.stack", null, h("h3", null, "Is this really your server?"), h("p", null, `${draft.offer.server}: ${CERTIFICATE[draft.offer.why] || CERTIFICATE.unknown}`), h("p", null, "Ask your IT team whether this fingerprint is right. Your password or key was not sent yet."), h("code", null, draft.offer.pin),
       h("label.agree", null, h("input", { type: "checkbox", required: true }), h("span", null, "My IT team confirmed this fingerprint"))));
     put(form, submit("Test the connection", async () => {
-      if (draft.pin_offer) draft.pin = draft.pin_offer;
+      if (draft.offer) draft.pin = draft.offer.pin;
       const r = await api("POST", "connect", settings({ secret: draft.secret || "" }));
-      if (r.pin) { draft.pin_offer = r.pin; return show(); }
-      draft.pin_offer = "";
+      if (r.pin) { draft.offer = r; return show(); }
+      draft.offer = "";
       draft.connected = true;
       draft.secret = "";
       say("The connection works");
@@ -581,14 +634,15 @@ function setup(step) {
     intro = "Even a harmless test needs a yes from the owner. Without a valid permission, ProveFire runs nothing.";
     put(form, input("owner", "Who do these computers belong to?", { placeholder: "Your company" }), input("approved_by", "Who gives the permission?", { placeholder: "Name and role" }),
       input("until", "Last day of the permission", { type: "date", value: later(90), min: later(1), max: later(365), help: "At most one year. After that, somebody has to agree again." }),
-      h("label.agree", null, h("input", { type: "checkbox", required: true, id: "f-yes" }), h("span", null, `I have this person's permission to test ${[...draft.machines.map((m) => m.name), ...(draft.other_hosts || [])].join(" and ") || "these computers"}.`)),
-      submit("Continue", async () => { if (!draft.machines.length) return to(2); to(4); }));
+      h("label.agree", null, h("input", { type: "checkbox", required: true, id: "f-yes" }), h("span", null, `I have this person's permission to test ${covered().join(" and ") || "these computers"}.`)),
+      submit("Continue", async () => { if (!draft.machines.length) return to(2); draft.agreed = consent(); to(4); }));
   } else {
     intro = "Nothing has been saved yet.";
     put(form, h("dl.facts", null, h("dt", null, "Alarm system"), h("dd", null, draft.kind === "elastic" ? "Elastic Security, " + draft.elasticsearch : "Wazuh, " + draft.api), h("dt", null, "Computers"), h("dd", null, draft.machines.map((m) => m.name).join(", ")),
-      h("dt", null, "Permission"), h("dd", null, `${draft.approved_by} for ${draft.owner}, until ${day(draft.until)}`)),
+      h("dt", null, "Permission"), h("dd", null, `${draft.approved_by} for ${draft.owner}, until ${day(draft.until)}`),
+      (draft.other_hosts || []).length > 0 && [h("dt", null, "Also permitted"), h("dd", null, draft.other_hosts.join(", ") + " (in the permission, but in no test here)")]),
     S.ready && h(".alert.plain", null, h("p", null, "This replaces the present setup. ProveFire keeps a copy of the old files. Your approved tests stay approved.")),
-    submit("Save the setup", async () => { await api("POST", "setup", settings({ machines: draft.machines.map(({ name, hostname, id, ssh, log, kept }) => ({ name, hostname, id, ssh, log, kept: Boolean(kept) })) })); await load(); draft.filled = false; draft.step = 1; say("Saved"); location.hash = "#/tests"; }));
+    submit("Save the setup", async () => { await api("POST", "setup", settings({ machines: draft.machines.map(({ name, hostname, id, ssh, log, kept }) => ({ name, hostname, id, ssh, log, kept: Boolean(kept) })) })); await load(); draft.filled = false; draft.step = 1; draft.agreed = ""; say("Saved"); location.hash = "#/tests"; }));
   }
   put(form, bad);
   return ["Setup: " + STEP_NAMES[draft.step - 1], field(h("h1", null, ["Connect your alarm system", "Add the computers to test", "Record the permission", "Check and save"][draft.step - 1]), h("p.lead", null, intro),
@@ -604,10 +658,10 @@ const load = async () => { S = await api("GET", "state"); };
 let turn = 0, lastPage = "";
 async function show() {
   const mine = ++turn, focused = document.activeElement && document.activeElement.id;
-  const [page, ...args] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
-  let got;
+  let got, page = "", args = [];
   clearInterval(ticking);
   try {
+    [page, ...args] = location.hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
     await load();
     got = S.problem ? broken() : await (Object.hasOwn(PAGES, page) ? PAGES[page] : results)(...args);
   } catch (e) {
@@ -637,6 +691,6 @@ function broken() {
 }
 
 window.addEventListener("hashchange", show);
-if (!demo && !secret) stop("This tab is not connected to ProveFire", "Use the tab that ProveFire opened, or the address that it shows in its window.");
+if (!demo && !secret) lost();
 else show();
 }

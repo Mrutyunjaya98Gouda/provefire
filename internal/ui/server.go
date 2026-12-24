@@ -12,7 +12,10 @@
 package ui
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -23,7 +26,6 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"io/fs"
 	"mime"
 	"net"
 	"net/http"
@@ -72,8 +74,11 @@ func Serve(ctx context.Context, o Options) error {
 	defer a.wait()
 	defer quit() // runs before wait
 	address := l.Addr().String()
+	routes := http.NewServeMux()
+	routes.Handle("GET /hello", hello(address, secret))
+	routes.Handle("/", a.routes())
 	srv := &http.Server{
-		Handler: guard(address, secret, a.routes()), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
+		Handler: guard(address, secret, routes), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second,
 		IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10,
 	}
 	link := "http://" + address + "/#t=" + secret
@@ -81,9 +86,9 @@ func Serve(ctx context.Context, o Options) error {
 	if o.Open != nil {
 		// The address is not given to the browser as an argument, because every
 		// user of this computer can read the arguments of a program.
-		door := filepath.Join(filepath.Dir(o.Suite), "open.html")
 		page := "<!doctype html><meta charset=utf-8><meta name=referrer content=no-referrer><title>ProveFire</title><meta http-equiv=refresh content=\"0;url=" + html.EscapeString(link) + "\">"
-		if err := replace(door, []byte(page)); err != nil {
+		door, err := writeDoor(filepath.Dir(o.Suite), page)
+		if err != nil {
 			return err
 		}
 		defer os.Remove(door)
@@ -102,6 +107,41 @@ func Serve(ctx context.Context, o Options) error {
 	defer cancel()
 	_ = srv.Shutdown(stop)
 	return nil
+}
+
+// writeDoor uses a new name, so that it never replaces a file of the person.
+func writeDoor(dir, page string) (string, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, "provefire-open-*.html") // mode 0600
+	if err != nil {
+		return "", err
+	}
+	_, err = f.WriteString(page)
+	if err = errors.Join(err, f.Close()); err != nil {
+		_ = os.Remove(f.Name())
+		return "", err
+	}
+	return f.Name(), nil
+}
+
+// hello proves to the page that this is still the ProveFire that it belongs to.
+// After the end of ProveFire, another user of this computer can take over the
+// port. The page asks before each request, and sends its secret only after the
+// right answer.
+func hello(address, secret string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := r.URL.Query().Get("n")
+		if len(n) != 64 || strings.Trim(n, "0123456789abcdef") != "" {
+			refuse(w, http.StatusBadRequest, "n is missing")
+			return
+		}
+		m := hmac.New(sha256.New, []byte(secret))
+		m.Write([]byte("provefire " + address + " " + n))
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"proof": hex.EncodeToString(m.Sum(nil))})
+	})
 }
 
 func newSecret() string {
@@ -163,27 +203,30 @@ func refuse(w http.ResponseWriter, code int, text string) {
 // static serves the files of the page. The demo is the same page with made-up
 // data. It gets no secret and asks this server for nothing.
 func static(demo bool) http.Handler {
+	// Not from the system's list, which can be wrong on Windows.
+	types := map[string]string{".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+		".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
+	// A request only chooses from this list. It never becomes a path.
+	pages := map[string][]byte{}
+	entries, _ := embedded.ReadDir("web")
+	for _, e := range entries {
+		pages["/"+e.Name()], _ = embedded.ReadFile("web/" + e.Name())
+	}
+	if demo {
+		pages["/index.html"] = bytes.Replace(pages["/index.html"], []byte(`data-mode="live"`), []byte(`data-mode="demo"`), 1)
+	}
+	pages["/"] = pages["/index.html"]
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			refuse(w, http.StatusMethodNotAllowed, "only GET")
 			return
 		}
-		name := strings.TrimPrefix(r.URL.Path, "/")
-		if name == "" {
-			name = "index.html"
-		}
-		b, err := fs.ReadFile(embedded, path.Join("web", path.Clean("/"+name)))
-		if err != nil {
+		b, ok := pages[r.URL.Path]
+		if !ok {
 			refuse(w, http.StatusNotFound, "there is no such page")
 			return
 		}
-		if demo && name == "index.html" {
-			b = []byte(strings.Replace(string(b), `data-mode="live"`, `data-mode="demo"`, 1))
-		}
-		// Not from the system's list, which can be wrong on Windows.
-		types := map[string]string{".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8",
-			".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8"}
-		w.Header().Set("Content-Type", types[path.Ext(name)])
+		w.Header().Set("Content-Type", cmp.Or(types[path.Ext(r.URL.Path)], types[".html"]))
 		_, _ = w.Write(b)
 	})
 }
