@@ -4,7 +4,7 @@ in the lab, and runs the test again. Needs lab/up.sh.
 Splunk needs lab/splunk.sh instead.
 Usage: fixes.py elastic|wazuh|splunk"""
 import hashlib, json, ssl, subprocess, sys, time
-from faults import LAB, PASSWORD, pipeline, rule, run, splunk_lab
+from faults import LAB, PASSWORD, pipeline, rule, run, splunk_lab, started
 
 rows = []
 
@@ -76,7 +76,7 @@ def wazuh():
 
 
 def splunk():
-    t, env, _, saved = splunk_lab()
+    t, env, api, saved = splunk_lab()
     # All at once, because a run must wait for the next full minute.
     find = "index=main type=EXECVE "
     broken = {
@@ -100,6 +100,8 @@ def splunk():
             again = f"PF fixed {len(made)}"
             made[again] = (name[7:], r["variant"], fix)
             saved(again, fix.get("after") or broken[name[7:]][0])
+    for name in made:
+        started(api, name)
     for again, results in run(t, list(made), 75, env).items():
         name, variant, fix = made[again]
         want = ["false-alarm" if fix.get("wrong") else "quiet"]

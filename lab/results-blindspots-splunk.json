@@ -17,7 +17,7 @@
   "situation": "settings leave out: program",
   "expected": "partly",
   "answer": "partly",
-  "detail": "not seen: start a program. Contact: the newest event of this machine in Splunk is from 2026-12-24 19:27:29 UTC",
+  "detail": "not seen: start a program. Contact: the newest event of this machine in Splunk is from 2026-12-24 21:13:45 UTC",
   "kinds": {
    "program": "unseen",
    "file": "seen",
@@ -31,7 +31,7 @@
   "situation": "settings leave out: file",
   "expected": "partly",
   "answer": "partly",
-  "detail": "not seen: create a file in a temporary folder. Contact: the newest event of this machine in Splunk is from 2026-12-24 19:27:29 UTC",
+  "detail": "not seen: create a file in a temporary folder. Contact: the newest event of this machine in Splunk is from 2026-12-24 21:14:09 UTC",
   "kinds": {
    "program": "seen",
    "file": "unseen",
@@ -45,7 +45,7 @@
   "situation": "settings leave out: system-file",
   "expected": "partly",
   "answer": "partly",
-  "detail": "not seen: create a file in a system folder. Contact: the newest event of this machine in Splunk is from 2026-12-24 19:27:29 UTC",
+  "detail": "not seen: create a file in a system folder. Contact: the newest event of this machine in Splunk is from 2026-12-24 21:14:09 UTC",
   "kinds": {
    "program": "seen",
    "file": "seen",
@@ -59,7 +59,7 @@
   "situation": "settings leave out: network",
   "expected": "partly",
   "answer": "partly",
-  "detail": "not seen: open a network connection inside the computer. Contact: the newest event of this machine in Splunk is from 2026-12-24 19:27:56 UTC",
+  "detail": "not seen: open a network connection inside the computer. Contact: the newest event of this machine in Splunk is from 2026-12-24 21:14:09 UTC",
   "kinds": {
    "program": "seen",
    "file": "seen",
@@ -73,7 +73,7 @@
   "situation": "no rules at all",
   "expected": "silent",
   "answer": "silent",
-  "detail": "none of the activity arrived, although something runs that should send it: Linux audit (it has no rules, so it records almost nothing). Contact: the newest event of this machine in Splunk is from 2026-12-24 19:27:56 UTC",
+  "detail": "none of the activity arrived, although something runs that should send it: Linux audit (it has no rules, so it records almost nothing). Contact: the newest event of this machine in Splunk is from 2026-12-24 21:14:33 UTC",
   "kinds": {
    "program": "unseen",
    "file": "unseen",
@@ -87,7 +87,7 @@
   "situation": "Splunk does not read the log any more",
   "expected": "silent",
   "answer": "silent",
-  "detail": "none of the activity arrived. The machine wrote it down, so the way from there to the SIEM is broken. Contact: the newest event of this machine in Splunk is from 2026-12-24 19:28:07 UTC",
+  "detail": "none of the activity arrived. The machine wrote it down, so the way from there to the SIEM is broken. Contact: the newest event of this machine in Splunk is from 2026-12-24 21:14:33 UTC",
   "kinds": {
    "program": "lost",
    "file": "lost",

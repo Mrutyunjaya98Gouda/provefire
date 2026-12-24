@@ -202,6 +202,7 @@ def splunk_lab():
     t = (LAB / "splunk.yaml").read_text().replace("@PIN@", pin)
     # Splunk made its certificate for itself, with this name in it.
     trust = ssl.create_default_context(cadata=pem)
+    trust.minimum_version = ssl.TLSVersion.TLSv1_2
     trust.verify_flags |= ssl.VERIFY_X509_PARTIAL_CHAIN
     trust.verify_flags &= ~ssl.VERIFY_X509_STRICT
 
@@ -215,6 +216,7 @@ def splunk_lab():
         c.close()
         if r.status >= 300 and r.status not in ok:
             raise SystemExit(f"{method} {path}: {r.status} {text[:500]}")
+        return text
 
     def saved(name, search, **change):
         api("DELETE", "saved/searches/" + urllib.parse.quote(name), ok=(404,))
@@ -223,6 +225,16 @@ def splunk_lab():
         api("POST", "saved/searches", **{**form, **{k.replace("__", "."): v for k, v in change.items()}})
 
     return t, env, api, saved
+
+
+def started(api, name):
+    """Waits until Splunk runs a new search by its schedule. It can take minutes
+    to notice one, and until then no alert can come."""
+    for _ in range(100):
+        if b"scheduler__" in api("GET", f"saved/searches/{urllib.parse.quote(name)}/history?output_mode=json"):
+            return
+        time.sleep(3)
+    raise SystemExit(f"Splunk never ran {name}")
 
 
 def splunk():
@@ -245,6 +257,8 @@ def splunk():
     saved("PF hourly", touch, cron_schedule="59 23 31 12 *")
     saved("PF custom", touch, alert_type="custom", alert_condition="search a1=nothing", alert_comparator="", alert_threshold="")
     saved("PF own time", touch + " earliest=-5m latest=now | stats count by host a0")
+    for name in ("PF ok", "PF table", "PF groups", "PF own time"):
+        started(api, name)
     names = ["PF ok", "PF table", "PF groups", "PF count", "PF none", "PF off", "PF no schedule", "PF hidden", "PF query", "PF field", "PF later step", "PF threshold", "PF writes", "PF hourly", "PF custom", "PF own time"]
     got = run(t, names, 75, env)
     judge("nothing broken", "detected", got["PF ok"])
@@ -267,6 +281,7 @@ def splunk():
     # and the same minute, only arrives after that.
     log = "data/inputs/monitor/" + urllib.parse.quote("/host-audit/audit.log", safe="")
     saved("PF late", touch + " | stats count by host a0", dispatch__earliest_time="-1m@m", dispatch__latest_time="@m")
+    started(api, "PF late")
     until = lambda second: time.sleep((second - time.time()) % 60)
     until(40)
     with tempfile.TemporaryDirectory() as tmp:
