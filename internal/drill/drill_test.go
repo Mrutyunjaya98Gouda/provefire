@@ -99,3 +99,20 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// Only a curl that is told to connect to this machine may name the address where
+// clouds serve credentials.
+func TestMetadataAddress(t *testing.T) {
+	for run, ok := range map[string]bool{
+		"curl --connect-to ::127.0.0.1:9 http://169.254.169.254/": true,
+		"curl --proxy http://127.0.0.1:9 http://169.254.169.254/": true,
+		"curl http://169.254.169.254/":                            false,
+		"wget --proxy http://127.0.0.1:9 http://169.254.169.254/": false,
+		"curl --proxy http://127.0.0.1:9 http://10.0.0.1/":        false,
+	} {
+		d := Drill{Risk: "read-only"}
+		if errs := d.checkVariant("attack", Variant{ID: "a", Run: strings.Fields(run)}, map[string]bool{}); (len(errs) == 0) != ok {
+			t.Errorf("%s: %v", run, errs)
+		}
+	}
+}

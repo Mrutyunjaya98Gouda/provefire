@@ -1,6 +1,6 @@
 # Configuration
 
-Three files, all YAML. Unknown names are errors, so a typing mistake cannot switch off a check. Working examples are in [`lab/`](../lab).
+Three files, all YAML. Unknown names are errors, so a typing mistake cannot switch off a check. Working examples are in [`lab/`](../lab). Relative paths start at the folder of the suite.
 
 ## Scope: the permission
 
@@ -42,8 +42,8 @@ siem:                      # exactly one
 wait: 5m                   # longer than the interval of the slowest rule
 checks:
   - {drill: my-drill, rule: my-rule-id, targets: [web-1]}
-delivery: {file: /var/log/ticket-system.jsonl}  # optional
-known_gaps:                # accepted misses, until a day
+delivery: {file: /var/log/ticket-system.jsonl}  # optional: the alert must also arrive here within "wait"
+known_gaps:                # accepted misses, until a day. A false alarm needs the name of its look-alike
   - {drill: my-drill, variant: plain, reason: rule in work, until: 2027-01-31}
 ```
 
@@ -73,7 +73,18 @@ The program must be installed on each tested machine, in the same version. `agen
 
 ### Rights
 
-Give ProveFire its own account. For Elastic it reads events, alerts and rules, and runs rule previews. A preview writes to Elastic's separate preview index. The smallest set of rights was not worked out yet: the lab uses the administrator.
+Give ProveFire its own account. For Elastic it reads events, alerts and rules, and runs rule previews. A preview writes to Elastic's separate preview index. These rights were tested with Elastic 9.2.3 in the space `default` ([`lab/faults.py`](../lab/faults.py), function `account`):
+
+| Right | What for |
+|---|---|
+| Index privilege `read` on your events index | Did the event arrive? |
+| `read` on `.alerts-security.alerts-default` | Is there an alert? |
+| Kibana: Security, `Read` | Is the rule there and switched on? |
+| `read` on `*preview.alerts-security.alerts-default*`, and Kibana: Security, `All` | Would the rule match? Kibana asks for `All` before it runs a preview. That right can also change rules |
+
+Without the last row ProveFire still finds alerts and most faults, and shows the steps "parsed" and "matched" as unknown.
+
+For Wazuh the account needs to read rules and the manager's configuration, and to use the rule test. The smallest role was not tested: the lab uses the account `wazuh` of the test image.
 
 ## Drill
 
@@ -95,6 +106,8 @@ This writes one drill file for each GUID and runs nothing. Read the command in t
 |---|---|
 | "nothing in the machine's own log" | Is the sensor running, and does it record this kind of event? |
 | "nothing in the SIEM", but the event is there | `token_fields`: the token must be in one of them |
+| "this account may not read all of ..." | The index privileges above |
+| "the manager only keeps alerts from level ..." | `log_alert_level` in Wazuh's `ossec.conf`, or the level of the rule |
 | "a clock or a time zone is wrong" | The time on the machine, and the ingest pipeline |
 | "an earlier run left something behind" | `provefire cleanup` on that machine, which lists what is left |
 | "the agent does not have this version of drill" | Install the same version on both sides |

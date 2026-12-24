@@ -57,7 +57,14 @@ func Reason(r check.Result) string {
 			parts = append(parts, f.Detail)
 		}
 		if len(d.Suspects) > 0 {
-			parts = append(parts, "it could also be "+steps(d.Suspects)+", which could not be checked")
+			why := "it could also be " + steps(d.Suspects) + ", which could not be checked"
+			for _, s := range d.Suspects {
+				if f := r.Chain[s]; f.Detail != "" {
+					why += " (" + f.Detail + ")"
+					break
+				}
+			}
+			parts = append(parts, why)
 		}
 		if len(d.Also) > 0 {
 			parts = append(parts, "also broken: "+steps(d.Also))

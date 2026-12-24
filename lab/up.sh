@@ -54,6 +54,7 @@ XML
 docker exec -i pf-wazuh sh -c 'cat > /var/ossec/etc/rules/local_rules.xml' <<'XML'
 <group name="local,">
   <rule id="100100" level="0"><if_sid>80792</if_sid><field name="audit.cwd">never</field><description>Lab: level 0</description></rule>
+  <rule id="100101" level="2"><if_sid>80792</if_sid><field name="audit.cwd">never</field><description>Lab: level 2</description></rule>
 </group>
 XML
 docker exec pf-wazuh /var/ossec/bin/wazuh-control restart >/dev/null 2>&1

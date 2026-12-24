@@ -55,7 +55,8 @@ def judge(fault, want, results, says=""):
             continue
         d = r.get("diagnosis", {})
         cause = d.get("cause") or r["status"]
-        detail = r.get("chain", {}).get(cause, {}).get("detail", "")
+        chain = r.get("chain", {})
+        detail = chain.get(cause, chain.get("alerted", {})).get("detail", "") or (r.get("note") or "")
         if cause == want and says in detail:
             verdict = "right"
         elif want in d.get("suspects", []):
@@ -73,6 +74,18 @@ def rule(rule_id, **changes):
                 interval="5s", **{"from": "now-65s"}, enabled=True)
     body.update(changes)
     call("POST", f"{KB}/api/detection_engine/rules", body)
+
+
+ALERTS = ".alerts-security.alerts-default"
+PREVIEW = "*preview.alerts-security.alerts-default*"
+
+
+def account(name, *indices, kibana):
+    """Makes an account with few rights and the lab's password."""
+    call("PUT", f"{ES}/_security/role/{name}", {
+        "indices": [{"names": ["auditbeat-*", *indices], "privileges": ["read"], "allow_restricted_indices": False}],
+        "applications": [{"application": "kibana-.kibana", "privileges": [f"feature_siemV4.{kibana}"], "resources": ["space:default"]}]})
+    call("PUT", f"{ES}/_security/user/{name}", {"password": PASSWORD, "roles": [name]})
 
 
 def pipeline(*processors):
@@ -137,6 +150,15 @@ def elastic():
         sh("auditctl", *AUDIT)
     bad = run(t, ["pf-ok"], 5, {"ELASTIC_PASSWORD": "wrong"})
     judge("SIEM refuses the login", "inconclusive", bad["pf-ok"])
+    account("pf-blind", kibana="read")
+    blind = run(t.replace("user: elastic", "user: pf-blind"), ["pf-ok"], 5, env)
+    judge("account may not read alerts", "inconclusive", blind["pf-ok"], "may not read")
+    lost = run(t, ["pf-ok"], 12, env, extra="delivery: {file: /no/such/file}\n")
+    judge("place of delivery cannot be read", "inconclusive", lost["pf-ok"])
+    account("pf-reader", ALERTS, kibana="read")
+    judge("account with the rights to read only", "detected", run(t.replace("user: elastic", "user: pf-reader"), ["pf-ok"], 12, env)["pf-ok"])
+    account("pf-tester", ALERTS, PREVIEW, kibana="all")
+    judge("account that may also preview", "matched", run(t.replace("user: elastic", "user: pf-tester"), ["pf-query"], 12, env)["pf-query"], "does not match")
 
 
 def wazuh():
@@ -144,10 +166,11 @@ def wazuh():
     pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
     env = {"WAZUH_PASSWORD": "wazuh"}  # the documented default of the test image
     t = (LAB / "wazuh.yaml").read_text().replace("@PIN@", pin)
-    got = run(t, ["80792", "999999", "100100", "5710"], 12, env)
+    got = run(t, ["80792", "999999", "100100", "100101", "5710"], 12, env)
     judge("nothing broken", "detected", got["80792"])
     judge("rule does not exist", "rule-ready", got["999999"], "no such rule")
     judge("rule has level 0", "rule-ready", got["100100"], "level 0")
+    judge("rule level is below what the manager keeps", "rule-ready", got["100101"], "level 2")
     judge("another rule takes the event", "matched", got["5710"], "80792")
     no_archive = "\n".join(l for l in t.splitlines() if "archives:" not in l) + "\n"
     try:

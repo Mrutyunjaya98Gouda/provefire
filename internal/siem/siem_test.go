@@ -230,7 +230,7 @@ func TestDateMath(t *testing.T) {
 
 func TestWazuh(t *testing.T) {
 	ctx := context.Background()
-	logins, matched := 0, "80792"
+	logins, matched, lowest := 0, "80792", 3
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/security/user/authenticate":
@@ -246,6 +246,8 @@ func TestWazuh(t *testing.T) {
 				return
 			}
 			fmt.Fprint(w, `{"data":{"affected_items":[{"level":3,"status":"enabled","description":"D"}]}}`)
+		case "/manager/configuration":
+			fmt.Fprintf(w, `{"data":{"affected_items":[{"alerts":{"log_alert_level":"%d"}}]}}`, lowest)
 		case "/logtest":
 			fmt.Fprintf(w, `{"data":{"output":{"rule":{"id":"%s"}}}}`, matched)
 		}
@@ -260,8 +262,12 @@ func TestWazuh(t *testing.T) {
 		t.Fatal(err)
 	}
 	r, err := w.Rule(ctx, "80792")
-	if err != nil || !r.Enabled || logins != 2 {
+	if err != nil || !r.Enabled || r.Problem != "" || logins != 2 {
 		t.Fatalf("%+v %v, %d logins", r, err, logins)
+	}
+	lowest = 4
+	if r, err := w.Rule(ctx, "80792"); err != nil || !strings.Contains(r.Problem, "level 4") {
+		t.Errorf("an alert that the manager never writes was not noticed: %+v %v", r, err)
 	}
 	if _, err := w.Rule(ctx, "1"); !errors.Is(err, ErrNoRule) {
 		t.Error(err)

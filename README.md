@@ -2,7 +2,7 @@
 
 ProveFire checks whether your security alerts really go off. It runs a harmless simulated attack on a machine that you may test, waits for the alert, and if none comes, names the step where it was lost.
 
-> **Unfinished, not released.** The program works from end to end, but it has **no simulated attacks of its own**. It turns tests from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) into drills. So far 12 of them were run, and all 12 only read information. There has been no independent security review.
+> **Beta.** It tests Linux machines with Elastic Security or Wazuh. **Windows, Splunk and Microsoft Sentinel are not supported yet**, and it has **no simulated attacks of its own**. It turns tests from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) into drills. So far 12 of them were run, and all 12 only read information. There has been no independent security review. Open gates: [Readiness](docs/READINESS.md).
 
 ```
 missed        this-machine placeholder-marker/plain, rule pf-ok
@@ -40,12 +40,12 @@ A step that could not be checked is shown as unknown. If the SIEM does not answe
 
 ## Evidence
 
-[`lab/faults.py`](lab/faults.py) breaks a real pipeline on purpose, one fault at a time, with two attempts for each situation. Results of 23 December 2026, on one Linux machine:
+[`lab/faults.py`](lab/faults.py) breaks a real pipeline on purpose, one fault at a time, with two attempts for each situation. Results of 24 December 2026, on one Linux machine:
 
 | System | Situations | Attempts | Right | Narrowed down | Wrong |
 |---|---|---|---|---|---|
-| Elastic Security 9.2.3 with Auditbeat | 15 | 30 | 30 | 0 | 0 |
-| Wazuh 4.14.1 | 8 | 16 | 14 | 2 | 0 |
+| Elastic Security 9.2.3 with Auditbeat | 19 | 38 | 38 | 0 | 0 |
+| Wazuh 4.14.1 | 9 | 18 | 16 | 2 | 0 |
 
 "Narrowed down" means that the broken step was listed as unchecked, but not named as the cause. It happens with Wazuh when it keeps no copy of all events. The situations include one where nothing is broken, and ones where the right answer is "inconclusive". The author of the program also chose the faults, so this shows that it works as designed, not how it does in your network. All answers: [`results-elastic.json`](lab/results-elastic.json), [`results-wazuh.json`](lab/results-wazuh.json).
 
@@ -68,8 +68,8 @@ sudo lab/down.sh
 For your own system, write a [scope and a suite](docs/CONFIGURATION.md), then:
 
 ```sh
-provefire doctor suite.yaml    # checks the SIEM and the rules, runs nothing
-provefire plan suite.yaml      # shows every command, runs nothing
+provefire doctor suite.yaml    # checks permission, machines, SIEM and rules, runs no drill
+provefire plan suite.yaml      # shows everything that would happen, runs nothing
 provefire run -o json=today.json -o html=today.html suite.yaml
 provefire diff yesterday.json today.json
 ```

@@ -60,6 +60,24 @@
   "verdict": "right"
  },
  {
+  "situation": "rule level is below what the manager keeps",
+  "variant": "plain",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the rule has level 2, and the manager only keeps alerts from level 3 (log_alert_level)",
+  "verdict": "right"
+ },
+ {
+  "situation": "rule level is below what the manager keeps",
+  "variant": "reordered",
+  "expected": "rule-ready",
+  "answer": "rule-ready",
+  "suspects": [],
+  "detail": "the rule has level 2, and the manager only keeps alerts from level 3 (log_alert_level)",
+  "verdict": "right"
+ },
+ {
   "situation": "another rule takes the event",
   "variant": "plain",
   "expected": "matched",
@@ -143,7 +161,7 @@
   "expected": "inconclusive",
   "answer": "inconclusive",
   "suspects": [],
-  "detail": "",
+  "detail": "the rule could not be read: Post \"https://127.0.0.1:55000/security/user/authenticate\": the certificate is not the pinned one",
   "verdict": "right"
  },
  {
@@ -152,7 +170,7 @@
   "expected": "inconclusive",
   "answer": "inconclusive",
   "suspects": [],
-  "detail": "",
+  "detail": "the rule could not be read: Post \"https://127.0.0.1:55000/security/user/authenticate\": the certificate is not the pinned one",
   "verdict": "right"
  }
 ]

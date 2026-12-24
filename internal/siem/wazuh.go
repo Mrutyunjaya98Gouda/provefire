@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -217,8 +218,36 @@ func (w *Wazuh) Rule(ctx context.Context, ref string) (*Rule, error) {
 	r := &Rule{ID: ref, Name: it.Description, Enabled: it.Status == "enabled"}
 	if it.Level == 0 {
 		r.Problem = "the rule has level 0, which never raises an alert"
+		return r, nil
+	}
+	lowest, err := w.lowestLevel(ctx)
+	switch {
+	case err != nil:
+		r.Warning = "it could not be checked whether the manager keeps alerts of this level: " + err.Error()
+	case it.Level < lowest:
+		r.Problem = fmt.Sprintf("the rule has level %d, and the manager only keeps alerts from level %d (log_alert_level)", it.Level, lowest)
 	}
 	return r, nil
+}
+
+// lowestLevel reads the level from which the manager writes alerts at all.
+func (w *Wazuh) lowestLevel(ctx context.Context) (int, error) {
+	var a struct {
+		Data struct {
+			Items []struct {
+				Alerts struct {
+					Level string `json:"log_alert_level"`
+				} `json:"alerts"`
+			} `json:"affected_items"`
+		} `json:"data"`
+	}
+	if err := w.call(ctx, http.MethodGet, "/manager/configuration?section=alerts", nil, &a); err != nil {
+		return 0, err
+	}
+	if len(a.Data.Items) == 0 {
+		return 0, errors.New("the manager did not say")
+	}
+	return strconv.Atoi(a.Data.Items[0].Alerts.Level)
 }
 
 // Match gives the machine's own log lines to Wazuh's rule test.

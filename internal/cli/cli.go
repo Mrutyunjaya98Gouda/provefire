@@ -29,7 +29,7 @@ const usage = `ProveFire checks whether your security alerts really go off.
 
   provefire lint PATH...               check drill files and print their sha256
   provefire import-atomic ATOMICS OUT GUID...   make drills from Atomic Red Team, run nothing
-  provefire doctor SUITE               check permission, SIEM and rules, run nothing
+  provefire doctor SUITE               check permission, machines, SIEM and rules, run no drill
   provefire plan SUITE                 show every command, run nothing
   provefire run [options] SUITE        run the drills and check the alerts
   provefire diff BEFORE.json AFTER.json   compare two runs

@@ -10,3 +10,6 @@
 8. **Attacks come from Atomic Red Team, and each one is approved.** The owner decided this on 24 December 2026. ProveFire holds no copy of the library. It converts single tests from the user's copy, and the approval is bound to the exact text.
 9. **The report names the programs that really started.** A shell script can end without an error although the program that it needs is not installed. The first real tests showed this: the rule looked wrong, and the program was missing.
 10. **Tests with their own cleanup are refused.** After a crash, ProveFire would have to run a stored command to undo them, and could not check the result.
+11. **The agent adopts orphans.** A token in the environment is not enough, because a program can start another one with an empty environment. The review showed that the cleanup then said "ok" while the program ran on. Now the kernel hands every orphan of a drill to the agent.
+12. **A look-alike is only "quiet" if an alert could have come:** its event arrived, on time, and the rule is known to work. Anything else is "inconclusive".
+13. **ProveFire asks Elasticsearch for its rights before a search.** A search leaves out an index that the account may not read, and the empty answer looks like "no alert".

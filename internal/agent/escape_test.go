@@ -33,6 +33,7 @@ func TestCleanupFindsProgramsWithoutTheToken(t *testing.T) {
 		"empty environment":              {"61.001", "setsid env -i sleep 61.001 >/dev/null 2>&1 &"},
 		"empty environment, left folder": {"61.002", "cd / && setsid env -i sleep 61.002 >/dev/null 2>&1 &"},
 		"started twice":                  {"61.003", "cd / && env -i setsid sh -c 'setsid sleep 61.003 & exit 0' >/dev/null 2>&1 &"},
+		"starts one after the other":     {"61.005", "cd / && setsid sh -c 'while :; do env -i setsid sleep 61.005 & sleep 0.005; done' >/dev/null 2>&1 &"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			defer func() { _ = exec.Command("pkill", "-KILL", "-f", "^sleep "+c.arg+"$").Run() }()

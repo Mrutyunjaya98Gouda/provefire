@@ -135,7 +135,7 @@
   "expected": "inconclusive",
   "answer": "inconclusive",
   "suspects": [],
-  "detail": "",
+  "detail": "an alert of a threshold rule does not name the event that caused it",
   "verdict": "right"
  },
  {
@@ -144,7 +144,7 @@
   "expected": "inconclusive",
   "answer": "inconclusive",
   "suspects": [],
-  "detail": "",
+  "detail": "an alert of a threshold rule does not name the event that caused it",
   "verdict": "right"
  },
  {
@@ -195,7 +195,7 @@
   "expected": "on-time",
   "answer": "on-time",
   "suspects": [],
-  "detail": "the event says 2026-12-23 16:46:19, but the command ran at 2026-12-23 19:46:19. A clock or a time zone is wrong",
+  "detail": "the event says 2026-12-24 02:35:51, but the command ran at 2026-12-24 05:35:51. A clock or a time zone is wrong",
   "verdict": "right"
  },
  {
@@ -204,7 +204,7 @@
   "expected": "on-time",
   "answer": "on-time",
   "suspects": [],
-  "detail": "the event says 2026-12-23 16:46:19, but the command ran at 2026-12-23 19:46:19. A clock or a time zone is wrong",
+  "detail": "the event says 2026-12-24 02:35:51, but the command ran at 2026-12-24 05:35:51. A clock or a time zone is wrong",
   "verdict": "right"
  },
  {
@@ -267,7 +267,7 @@
   "expected": "inconclusive",
   "answer": "inconclusive",
   "suspects": [],
-  "detail": "",
+  "detail": "the rights for .alerts-security.alerts-default could not be checked: POST http://127.0.0.1:9200/_security/user/_has_privileges: 401 Unauthorized: {\"error\":{\"root_cause\":[{\"type\":\"security_exception\",\"reason\":\"unable to authenticate user [elastic] for REST request [/_security/user/_has_privileges]\",\"header\":{\"WWW-Authenticate\":[\"Basic realm=\\\"security\\\", charset=\\\"UTF-8\\\"\",\"ApiKey\"]}}],\"type\":\"security_exception\",\"reason\":\"unable to authentica...",
   "verdict": "right"
  },
  {
@@ -276,7 +276,79 @@
   "expected": "inconclusive",
   "answer": "inconclusive",
   "suspects": [],
+  "detail": "the rights for .alerts-security.alerts-default could not be checked: POST http://127.0.0.1:9200/_security/user/_has_privileges: 401 Unauthorized: {\"error\":{\"root_cause\":[{\"type\":\"security_exception\",\"reason\":\"unable to authenticate user [elastic] for REST request [/_security/user/_has_privileges]\",\"header\":{\"WWW-Authenticate\":[\"Basic realm=\\\"security\\\", charset=\\\"UTF-8\\\"\",\"ApiKey\"]}}],\"type\":\"security_exception\",\"reason\":\"unable to authentica...",
+  "verdict": "right"
+ },
+ {
+  "situation": "account may not read alerts",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "this account may not read all of .alerts-security.alerts-default",
+  "verdict": "right"
+ },
+ {
+  "situation": "account may not read alerts",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "this account may not read all of .alerts-security.alerts-default",
+  "verdict": "right"
+ },
+ {
+  "situation": "place of delivery cannot be read",
+  "variant": "plain",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "the alert came, but it is not known whether it was delivered: open /no/such/file: no such file or directory",
+  "verdict": "right"
+ },
+ {
+  "situation": "place of delivery cannot be read",
+  "variant": "reordered",
+  "expected": "inconclusive",
+  "answer": "inconclusive",
+  "suspects": [],
+  "detail": "the alert came, but it is not known whether it was delivered: open /no/such/file: no such file or directory",
+  "verdict": "right"
+ },
+ {
+  "situation": "account with the rights to read only",
+  "variant": "plain",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
   "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "account with the rights to read only",
+  "variant": "reordered",
+  "expected": "detected",
+  "answer": "detected",
+  "suspects": [],
+  "detail": "",
+  "verdict": "right"
+ },
+ {
+  "situation": "account that may also preview",
+  "variant": "plain",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the query does not match the event",
+  "verdict": "right"
+ },
+ {
+  "situation": "account that may also preview",
+  "variant": "reordered",
+  "expected": "matched",
+  "answer": "matched",
+  "suspects": [],
+  "detail": "the query does not match the event",
   "verdict": "right"
  }
 ]

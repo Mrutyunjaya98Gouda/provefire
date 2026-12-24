@@ -151,3 +151,28 @@ func TestAgentThatHangs(t *testing.T) {
 		t.Fatal("still waiting")
 	}
 }
+
+func TestImportAtomic(t *testing.T) {
+	l := newLab(t)
+	atomics, out := filepath.Join(l.dir, "atomics", "T1082"), filepath.Join(l.dir, "out")
+	for _, d := range []string{atomics, out} {
+		_ = os.MkdirAll(d, 0o700)
+	}
+	text := `attack_technique: T1082
+atomic_tests:
+- {name: Placeholder, auto_generated_guid: 00000000-0000-0000-0000-000000000001, description: d, supported_platforms: [linux], executor: {name: sh, command: "true"}}
+- {name: Root, auto_generated_guid: 00000000-0000-0000-0000-000000000002, description: d, supported_platforms: [linux], executor: {name: sh, command: "true", elevation_required: true}}
+`
+	_ = os.WriteFile(filepath.Join(atomics, "T1082.yaml"), []byte(text), 0o600)
+	args := []string{"import-atomic", filepath.Dir(atomics), out, "00000000-0000-0000-0000-000000000001"}
+	if code, got, errOut := l.run(args...); code != 0 || !strings.Contains(got, "written") {
+		t.Errorf("exit %d\n%s%s", code, got, errOut)
+	}
+	if code, _, _ := l.run(args...); code != check.ExitUsage {
+		t.Errorf("exit %d: an existing file, which can be approved already, was replaced", code)
+	}
+	args[3] = "00000000-0000-0000-0000-000000000002"
+	if code, got, _ := l.run(args...); code != check.ExitGaps || !strings.Contains(got, "refused") {
+		t.Errorf("exit %d\n%s", code, got)
+	}
+}
