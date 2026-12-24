@@ -2,6 +2,8 @@ package siem
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -79,10 +81,11 @@ func TestClient(t *testing.T) {
 func TestPinnedCertificate(t *testing.T) {
 	s := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { fmt.Fprint(w, "{}") }))
 	defer s.Close()
+	right := sha256.Sum256(s.Certificate().Raw)
 	for _, c := range []struct {
 		t  TLS
 		ok bool
-	}{{TLS{}, false}, {TLS{PinSHA256: strings.Repeat("0", 64)}, false}} {
+	}{{TLS{PinSHA256: hex.EncodeToString(right[:])}, true}, {TLS{}, false}, {TLS{PinSHA256: strings.Repeat("0", 64)}, false}} {
 		cl, err := newClient(s.URL, c.t, func(*http.Request) {})
 		if err != nil {
 			t.Fatal(err)
