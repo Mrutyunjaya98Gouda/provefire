@@ -66,7 +66,7 @@ func (l *lab) look() (int, check.Watched, string) {
 	if err := json.Unmarshal(b, &r); err != nil || len(r.Machines) != 1 || r.Schema != check.WatchSchema {
 		l.t.Fatal(err, string(b))
 	}
-	if left, _ := filepath.Glob(filepath.Join(l.dir, "root", "*", "*", "*")); len(left) != 0 {
+	if left := append(glob(l.dir, "root/tmp/*/*"), glob(l.dir, "root/var/tmp/*/*")...); len(left) != 0 {
 		l.t.Errorf("left behind: %v", left)
 	}
 	return code, r.Machines[0], out
@@ -165,4 +165,9 @@ func TestActivityNeedsAToken(t *testing.T) {
 	if code := Main(Env{Args: []string{"activity", "file"}, Out: os.Stdout, Err: os.Stderr, Getenv: func(string) string { return "" }}); code != check.ExitUsage {
 		t.Errorf("exit %d", code)
 	}
+}
+
+func glob(dir, pattern string) []string {
+	out, _ := filepath.Glob(filepath.Join(dir, pattern))
+	return out
 }

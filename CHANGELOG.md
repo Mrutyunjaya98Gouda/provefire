@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `provefire blind-spots`, and "Blind spots" in the browser: tries harmless everyday activity and says whether the sensors see it, leave a kind out, send nothing, or do not run. What cannot be found out is unknown
+- `sensors` in a target names the programs that must run there
+- The token is also found in the hexadecimal command lines of Linux audit in Wazuh's archives
+- The agent speaks a new protocol: install the same version on both sides
+
 ## 0.2.0
 
 - `provefire ui`: ProveFire in the browser, with a setup helper, approval of each test, and results in plain words. The server answers only the tab that it opened

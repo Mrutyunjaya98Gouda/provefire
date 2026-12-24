@@ -384,7 +384,7 @@ const WATCH = {
   watching: ["Sees what was tried", "Everything that was tried reached the alarm system.", ""],
   partly: ["Has blind spots", "The security software works, but some activity on this computer never reaches the alarm system. No alarm can go off for it.", "Decide whether this activity should be recorded. If so, change the settings of the security software, and look again."],
   silent: ["Nothing arrives", "Nothing of what was tried reached the alarm system. Alarms for this computer cannot go off.", "Check the program that sends this computer's logs, its settings, and the connection to the alarm system."],
-  stopped: ["Not working", "A security program on this computer does not run, is paused, or gets nothing to record.", "Start the program again, and find out why it stopped. If nobody did it on purpose, treat it as a possible attack."],
+  stopped: ["Sensor not working", "A security program on this computer does not run, is paused, or gets nothing to record.", "Start the program again, and find out why it stopped. If nobody did it on purpose, treat it as a possible attack."],
   unknown: ["No clear answer", "ProveFire could not find out everything, so this does not count as good.", "Remove the reason, then look again."],
 };
 const watchOf = (m) => (Object.hasOwn(WATCH, m.state) ? m.state : "unknown");
@@ -420,7 +420,7 @@ function watchedMachine(m, rep) {
     watchOf(m) !== "watching" && h("p", null, h("strong", null, "What ProveFire saw: "), cap(m.detail) + "."), todo && h("p", null, h("strong", null, "What to do: "), todo), todo && h(".row", null, b),
     h("details", { open: watchOf(m) !== "watching" }, h("summary", null, "What was tried, and which security programs run"),
       h(".stack", null, h("ul.list", null, (m.kinds || []).map((k) => h("li.item", null, h("div", null, h("b", null, k.name), h(".muted", null, cap(k.detail || ""), k.known_gap && ". Accepted for now: " + k.known_gap)), h("span.badge." + { ok: "yes", bad: "stop-it", unk: "ask", off: "ask" }[kindOf(k)[0]], null, { ok: "Seen", bad: "Not seen", unk: "Not known", off: "Not tried" }[kindOf(k)[0]])))),
-        sensors.length ? h("ul.list", null, sensors.map((s) => h("li.item", null, h("div", null, h("b", null, s.name), s.detail && h(".muted", null, cap(s.detail))), h("span.badge." + sensorOf(s)[0], null, sensorOf(s)[1])))) : h("p", null, "ProveFire found no security program that it knows by name on this computer."),
+        h("h4", null, "Security programs"), sensors.length ? h("ul.list", null, sensors.map((s) => h("li.item", null, h("div", null, h("b", null, s.name), s.detail && h(".muted", null, s.detail)), h("span.badge." + sensorOf(s)[0], null, sensorOf(s)[1])))) : h("p", null, "ProveFire found no security program that it knows by name on this computer."),
         after.incomplete && h("p", null, "This list may be incomplete: " + after.incomplete + "."))));
 }
 

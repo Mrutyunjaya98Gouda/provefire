@@ -12,6 +12,7 @@ Please report a weakness privately, not in a public issue: on the [Security tab]
 | Another program runs than the one that was approved | Programs are looked up in a fixed PATH, not in that of the person who starts the agent. `plan` shows the command, what is prepared before it, and its environment | `TestProgramComesFromTheFixedPath`, `TestPlanShowsEverything` |
 | An existing file is overwritten or deleted | An announced file must not exist, and its name must carry the token. A changed journal cannot name other files | `TestExistingFileIsLeftAlone`, `TestRecoverChecksTheJournal` |
 | Another user prepares the folder in `/tmp` | The folder must belong to this user, mode 0700, and not be a link | `TestPrivateDirRefusesOthers` |
+| The look for blind spots harms a sensor or hides a problem | It only reads processes, systemd and the kernel's audit state. The activities are fixed, need the scope, and are cleaned up like any drill. What is unknown never counts as good | `TestDrillsAreHarmless`, `TestFileIsNeverReplaced`, `TestBlindSpotsNeedPermission`, `TestJudgeMachine`, `TestBlindSpotsNeverLookBetter` |
 | Secrets in a report | Output of commands is counted and discarded | `TestOutputIsOnlyCounted` |
 | Passwords | Only from environment variables. No unencrypted connection except to this machine, no redirects, no way to skip the certificate check | `TestClientRefusesUnsafeAddresses`, `TestPinnedCertificate` |
 | A report that attacks its reader | Text is escaped in every form | `TestReportForms` |

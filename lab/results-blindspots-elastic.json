@@ -31,7 +31,7 @@
   "situation": "settings leave out: program",
   "expected": "partly",
   "answer": "partly",
-  "detail": "not seen: start a program. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:52:57 UTC",
+  "detail": "not seen: start a program. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:06:26 UTC",
   "kinds": {
    "program": "unseen",
    "file": "seen",
@@ -45,7 +45,7 @@
   "situation": "settings leave out: file",
   "expected": "partly",
   "answer": "partly",
-  "detail": "not seen: create a file in a temporary folder. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:53:07 UTC",
+  "detail": "not seen: create a file in a temporary folder. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:06:36 UTC",
   "kinds": {
    "program": "seen",
    "file": "unseen",
@@ -59,7 +59,7 @@
   "situation": "settings leave out: system-file",
   "expected": "partly",
   "answer": "partly",
-  "detail": "not seen: create a file in a system folder. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:53:17 UTC",
+  "detail": "not seen: create a file in a system folder. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:06:46 UTC",
   "kinds": {
    "program": "seen",
    "file": "seen",
@@ -73,7 +73,7 @@
   "situation": "settings leave out: network",
   "expected": "partly",
   "answer": "partly",
-  "detail": "not seen: open a network connection inside the computer. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:53:26 UTC",
+  "detail": "not seen: open a network connection inside the computer. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:06:52 UTC",
   "kinds": {
    "program": "seen",
    "file": "seen",
@@ -87,7 +87,7 @@
   "situation": "settings leave out network, machine's log not readable",
   "expected": "unknown",
   "answer": "unknown",
-  "detail": "it is not known whether everything is seen. Not clear: open a network connection inside the computer. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:53:36 UTC",
+  "detail": "it is not known whether everything is seen. Not clear: open a network connection inside the computer. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:07:00 UTC",
   "kinds": {
    "program": "seen",
    "file": "seen",
@@ -101,7 +101,7 @@
   "situation": "no rules at all",
   "expected": "silent",
   "answer": "silent",
-  "detail": "nothing arrived from this machine, although Linux audit and Auditbeat and Filebeat runs. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:53:46 UTC",
+  "detail": "none of the activity arrived, although something runs that should send it: Linux audit (it has no rules, so it records almost nothing), Auditbeat, Filebeat. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:07:10 UTC",
   "kinds": {
    "program": "unseen",
    "file": "unseen",
@@ -109,13 +109,13 @@
    "network": "unseen"
   },
   "exit": 1,
-  "right": false
+  "right": true
  },
  {
   "situation": "shipper paused",
   "expected": "stopped",
   "answer": "stopped",
-  "detail": "Auditbeat: auditbeat is there, but it is paused and does nothing. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:53:46 UTC",
+  "detail": "Auditbeat: auditbeat is there, but it is paused and does nothing. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:07:10 UTC",
   "kinds": {
    "program": "lost",
    "file": "lost",
@@ -129,7 +129,7 @@
   "situation": "shipper paused, not named in the settings",
   "expected": "stopped",
   "answer": "stopped",
-  "detail": "Auditbeat: auditbeat is there, but it is paused and does nothing. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:53:46 UTC",
+  "detail": "Auditbeat: auditbeat is there, but it is paused and does nothing. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:07:10 UTC",
   "kinds": {
    "program": "lost",
    "file": "lost",
@@ -143,7 +143,7 @@
   "situation": "shipper stopped",
   "expected": "stopped",
   "answer": "stopped",
-  "detail": "Auditbeat: it does not run here, although the settings expect it. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:54:17 UTC",
+  "detail": "Auditbeat: it does not run here, although the settings expect it. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:07:31 UTC",
   "kinds": {
    "program": "lost",
    "file": "lost",
@@ -157,7 +157,7 @@
   "situation": "shipper stopped, not named in the settings",
   "expected": "silent",
   "answer": "silent",
-  "detail": "nothing arrived from this machine. The machine wrote it down, so the way from there to the SIEM is broken. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:54:17 UTC",
+  "detail": "none of the activity arrived. The machine wrote it down, so the way from there to the SIEM is broken. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:07:31 UTC",
   "kinds": {
    "program": "lost",
    "file": "lost",
@@ -171,7 +171,7 @@
   "situation": "shipper runs, but cannot reach the SIEM",
   "expected": "silent",
   "answer": "silent",
-  "detail": "nothing arrived from this machine. The machine wrote it down, so the way from there to the SIEM is broken. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:54:49 UTC",
+  "detail": "none of the activity arrived. The machine wrote it down, so the way from there to the SIEM is broken. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:08:14 UTC",
   "kinds": {
    "program": "lost",
    "file": "lost",
@@ -185,7 +185,7 @@
   "situation": "shipper drops one kind on purpose",
   "expected": "partly",
   "answer": "partly",
-  "detail": "not seen: create a file in a temporary folder. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:55:24 UTC",
+  "detail": "not seen: create a file in a temporary folder. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:08:47 UTC",
   "kinds": {
    "program": "seen",
    "file": "lost",
@@ -199,7 +199,7 @@
   "situation": "recording in the kernel switched off",
   "expected": "stopped",
   "answer": "stopped",
-  "detail": "Linux audit: auditd runs, but the recording in the kernel is switched off. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:55:39 UTC",
+  "detail": "Linux audit: auditd runs, but the recording in the kernel is switched off. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:09:03 UTC",
   "kinds": {
    "program": "unseen",
    "file": "unseen",
@@ -213,7 +213,7 @@
   "situation": "auditd stopped, another sensor still works",
   "expected": "stopped",
   "answer": "stopped",
-  "detail": "Linux audit: it does not run here, although the settings expect it. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:55:56 UTC",
+  "detail": "Linux audit: it does not run here, although the settings expect it. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:09:17 UTC",
   "kinds": {
    "program": "seen",
    "file": "seen",
@@ -227,7 +227,7 @@
   "situation": "auditd paused",
   "expected": "stopped",
   "answer": "stopped",
-  "detail": "Linux audit: auditd is there, but it is paused and does nothing. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:56:02 UTC",
+  "detail": "Linux audit: auditd is there, but it is paused and does nothing. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:09:22 UTC",
   "kinds": {
    "program": "seen",
    "file": "seen",
@@ -269,7 +269,7 @@
   "situation": "a sensor that is expected and unknown to ProveFire",
   "expected": "stopped",
   "answer": "stopped",
-  "detail": "my-sensor: it does not run here, although the settings expect it. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:56:18 UTC",
+  "detail": "my-sensor: it does not run here, although the settings expect it. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:09:37 UTC",
   "kinds": {
    "program": "seen",
    "file": "seen",
@@ -283,7 +283,7 @@
   "situation": "account without rights",
   "expected": "unknown",
   "answer": "unknown",
-  "detail": "it is not known whether everything is seen. Not clear: create a file in a system folder. Contact: the newest event of this machine in Elastic is from 2026-12-24 14:56:24 UTC",
+  "detail": "it is not known whether everything is seen. Not clear: create a file in a system folder. Contact: the newest event of this machine in Elastic is from 2026-12-24 15:09:42 UTC",
   "kinds": {
    "program": "seen",
    "file": "seen",

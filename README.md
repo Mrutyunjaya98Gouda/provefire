@@ -46,6 +46,20 @@ Each attempt runs in a folder whose name is a random token. The command itself i
 
 A step that could not be checked is shown as unknown. If the SIEM does not answer, the result is "inconclusive" and never a pass. Look-alikes, harmless commands that resemble the attack, must stay quiet.
 
+## Blind spots
+
+An alert can only come if the sensor sees something. `provefire blind-spots suite.yaml`, or "Blind spots" in the browser, does a few harmless everyday things on each machine: it starts a program, creates a file in `/tmp`, creates one in `/etc/cron.d` if the scope allows it, and opens a connection from the machine to itself. Then it looks whether each of them reaches the SIEM. It also reads which known sensors run and what the kernel records. It never stops or changes a sensor.
+
+| Answer | Meaning |
+|---|---|
+| watching | Everything that was tried arrived |
+| partly | Some kinds of activity never arrive |
+| silent | None of it arrives. If the machine wrote it down, the way from there is broken |
+| stopped | A sensor does not run, is paused, or gets no records |
+| unknown | Something could not be found out. This is never called good |
+
+An event about the program behind an activity does not count as the activity: each kind leaves a trace that only its own event can carry. Name the sensors that must run with [`sensors`](docs/CONFIGURATION.md#blind-spots), because one that is gone leaves no sign of itself. Signing in, changed accounts, kernel modules, the memory of other programs, and connections to other machines are never tried, and the report says so.
+
 ## Evidence
 
 [`lab/faults.py`](lab/faults.py) breaks a real pipeline on purpose, one fault at a time, with two attempts for each situation. Results of 24 December 2026, on one Linux machine:
@@ -56,6 +70,8 @@ A step that could not be checked is shown as unknown. If the SIEM does not answe
 | Wazuh 4.14.1 | 9 | 18 | 16 | 2 | 0 |
 
 "Narrowed down" means that the broken step was listed as unchecked, but not named as the cause. It happens with Wazuh when it keeps no copy of all events. The situations include one where nothing is broken, and ones where the right answer is "inconclusive". The author of the program also chose the faults, so this shows that it works as designed, not how it does in your network. All answers: [`results-elastic.json`](lab/results-elastic.json), [`results-wazuh.json`](lab/results-wazuh.json).
+
+**Blind spots.** [`lab/blindspots.py`](lab/blindspots.py) silences the sensors of the lab in different ways: paused, ended, no rules, single kinds left out, a shipper that runs and cannot reach the SIEM, a kernel that records nothing, a Wazuh agent that reads the wrong file. In that last case Wazuh itself lists the agent as active. All 21 situations with Elastic and all 9 with Wazuh got the expected answer ([Elastic](lab/results-blindspots-elastic.json), [Wazuh](lab/results-blindspots-wazuh.json)). The same limit applies: the author of the check chose the situations. Of the sensors that ProveFire knows by name, only Linux audit, Auditbeat and the Wazuh agent were tested.
 
 **Real tests.** 12 tests from Atomic Red Team ran on one cloud machine as the user `nobody` ([results](lab/results-atomic.json), [script](lab/atomic.py)). In the first run Elastic raised 9 of 12 alerts. ProveFire's report led to the reasons for the other three: a program that two tests need was not installed, and one lab rule expected `ss` where the test fell back to `lsof`. After installing the program and correcting the rule, 12 of 12 alerts came. The Elastic rules were written for this lab, and the Wazuh rule reports every recorded command, so this does not say how good any vendor's rules are.
 
@@ -102,11 +118,12 @@ provefire doctor suite.yaml    # checks permission, machines, SIEM and rules, ru
 provefire plan suite.yaml      # shows everything that would happen, runs nothing
 provefire run -o json=today.json -o html=today.html suite.yaml
 provefire diff yesterday.json today.json
+provefire blind-spots -json=sight.json suite.yaml
 ```
 
 To use tests from your own copy of Atomic Red Team, see [Configuration](docs/CONFIGURATION.md#tests-from-atomic-red-team).
 
-Exit codes: 0 as expected, 1 missed alerts or false alarms, 2 wrong use, 3 without an answer, 4 a cleanup failed.
+Exit codes: 0 as expected, 1 missed alerts, false alarms or blind spots, 2 wrong use, 3 without an answer, 4 a cleanup failed.
 
 ## What it does not do
 
@@ -115,6 +132,7 @@ Exit codes: 0 as expected, 1 missed alerts or false alarms, 2 wrong use, 3 witho
 - It does not read Splunk, Microsoft Sentinel or OpenSearch. Falco and others work only as a file of JSON lines, and that was tested with a made-up file.
 - It cannot trace rules that count or combine events (threshold, EQL sequences, ES|QL). It says so instead of guessing.
 - It tests machines one after the other.
+- "Blind spots" tries four kinds of activity, not all that exist. It does not find a sensor that was changed to lie, or an attacker who controls the machine. Such a person could also change the answers of ProveFire there.
 - It cannot stop a drill that you wrote and approved yourself from doing harm. See [SECURITY.md](SECURITY.md).
 
 [Plan](docs/PLAN.md) · [Comparison](docs/COMPARISON.md) · [Decisions](docs/DECISIONS.md) · [Readiness](docs/READINESS.md) · Apache License 2.0

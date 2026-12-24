@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
 )
@@ -137,7 +139,7 @@ func TestDiffEscapes(t *testing.T) {
 // run for ever.
 func TestAgentThatHangs(t *testing.T) {
 	l := newLab(t)
-	hello := `{"protocol":1,"hostname":"` + func() string { h, _ := os.Hostname(); return h }() + `","time":"` + time.Now().UTC().Format(time.RFC3339) + `"}`
+	hello := `{"protocol":` + strconv.Itoa(agent.Protocol) + `,"hostname":"` + func() string { h, _ := os.Hostname(); return h }() + `","time":"` + time.Now().UTC().Format(time.RFC3339) + `"}`
 	l.suite = strings.Replace(l.suite, "{name: here, host_log: "+l.log+"}", "{name: here, agent: [sh, -c, 'echo ''"+hello+"''; exec sleep 600']}", 1)
 	l.drill = strings.ReplaceAll(l.drill, "{id: ", "{timeout: 100ms, id: ")
 	defer func(d time.Duration) { check.AnswerMargin = d }(check.AnswerMargin)

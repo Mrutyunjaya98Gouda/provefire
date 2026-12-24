@@ -51,6 +51,26 @@ known_gaps:                # accepted misses, until a day. A false alarm needs t
 
 The program must be installed on each tested machine, in the same version. `agent` can be any command that starts it, for example `docker exec -i NAME provefire agent`. SSH and Docker were tested, kubectl was not.
 
+### Blind spots
+
+```yaml
+targets:
+  - name: web-1
+    agent: [ssh, web-1, sudo, provefire, agent, --host-log, /var/log/audit/audit.log]
+    sensors: [auditd, auditbeat]   # must run on this machine
+known_gaps:                        # an accepted blind spot
+  - {drill: watch-file, reason: busy build server, until: 2027-01-31}
+```
+
+`provefire blind-spots [-json FILE] SUITE` needs no `checks`. The four kinds are `watch-program` and `watch-network` (risk `read-only`), `watch-file` (`workspace`), and `watch-system-file` (`system-file` and `allow_root: true`, and the agent must be root). They are part of ProveFire, so they need no pin, but the scope must allow their risk. What it does not allow is shown as not tried.
+
+- `sensors` takes known names (`auditd`, `auditbeat`, `filebeat`, `elastic-agent`, `elastic-endpoint`, `wazuh-agent`, `falco`, `osqueryd`, `sysmon`, `tetragon`, `falcon-sensor`, `mdatp`), or the name of any other program. The setup in the browser writes down what runs when you add a machine. Without `sensors`, one that is enabled in systemd and does not run is still noticed.
+- The machine's own log (`host_log`) tells "not recorded" from "recorded, but not sent". Without it, a missing network connection is unknown, because many sensors leave out connections inside a machine on purpose.
+- Wazuh needs `archives`. Without them nobody can see whether an event arrived, and the answer is unknown.
+- Only root can ask the kernel for its audit rules and lost records.
+- If something is missing, it waits for the full `wait`. A `wait` that is shorter than the usual delay of your SIEM gives wrong blind spots.
+- An accepted gap changes only the exit code, never the answer.
+
 **Wazuh**
 
 ```yaml

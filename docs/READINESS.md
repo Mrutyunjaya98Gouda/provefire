@@ -17,6 +17,10 @@
 | 11. Release | Passed | [0.1.0](https://github.com/Mrutyunjaya98Gouda/provefire/releases/tag/v0.1.0), a pre-release. The published files match their checksums, and the install steps of the README were followed in a clean Debian 12 container (x86-64). The ARM64 file was not started |
 | 12. Documentation | Passed | Quick start followed from a clean clone, configuration, diagram, limits, troubleshooting |
 
+## Blind spots (not released)
+
+Tested in the lab with Linux audit, Auditbeat with Elastic 9.2.3, and a real Wazuh 4.14.1 agent: 30 situations, 30 expected answers. Not tested: the other sensors that are known by name, a machine with systemd (only the reading of its answers has a test), control groups of version 1, a non-root account against hidden processes (`hidepid`), and a separate review.
+
 ## The interface
 
 Used from the setup to the result with the real Elastic 9.2.3 and Wazuh 4.14.1 of the lab on 24 December 2026, by a script that clicks through Chromium, and over a real SSH connection. The review repeated the way from the setup to the result with both systems, on the machine itself and with the harmless placeholder: all six answers were right. The pages of the demo have no finding of axe-core 4 for WCAG 2.2 AA, at 1280 and 360 pixels width. An automatic check finds only a part of the problems. Not done: a trial with people, the automatic start of a browser that is installed as a snap (such as Firefox on Ubuntu), which may not read hidden folders, a screen reader, other browsers than Chromium, and a check from a Windows or macOS computer against a real alarm system. The programs for Windows and macOS are not signed, so these systems warn before the first start.
