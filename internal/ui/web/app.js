@@ -232,7 +232,7 @@ const link = (to, cls, ...text) => h("a" + cls, { href: "#/" + to }, ...text);
 const titleOf = (id, fallback) => (S.tests.find((t) => t.id === id) || {}).title || fallback || id;
 const labelOf = (r) => titleOf(r.drill, r.name) + (r.lookalike ? " (everyday action)" : r.variant !== "original" && r.variant !== "plain" ? ", version " + r.variant : "");
 const keyOf = (r) => [r.target, r.drill, r.variant, r.rule].join("\n");
-const systemName = () => ({ elastic: "Elastic", wazuh: "Wazuh" }[S.system.kind] || "the alarm system");
+const systemName = () => ({ elastic: "Elastic", wazuh: "Wazuh", splunk: "Splunk", sentinel: "Microsoft Sentinel" }[S.system.kind] || "the alarm system");
 
 async function copy(text, button) {
   const old = button.textContent;
@@ -373,7 +373,7 @@ function welcome() {
     h(".row", null, link("setup", ".btn", "Set up ProveFire"), !demo && h("a.btn.quiet", { href: "demo/" }, "Look around with sample data"))),
   h(".big", null, track({ status: "missed", diagnosis: { cause: "shipped" }, chain: { ran: { state: "ok" }, recorded: { state: "ok" } } }), h(".cols", null, STATIONS.map(([x]) => h("span", null, x)))))),
   body(h(".stack", null, h("h2", null, "What you need for the setup"), h("ul.list", null,
-    [["Your alarm system", "Elastic Security or Wazuh, with an account that ProveFire may use. Your IT team can give you both."],
+    [["Your alarm system", "Elastic Security, Wazuh, Splunk or Microsoft Sentinel, with an account that ProveFire may use. Your IT team can give you both."],
       ["A computer to test", "With Linux or Windows. Windows computers need Sysmon, a free part of Microsoft's tools, or a sensor that notes the same."],
       ["Permission", "The name of the person who allows these tests, and the day on which that ends."]].map(([a, b]) => h("li.item", null, h("div", null, h("h3", null, a), h("p", null, b)))))))];
 }
@@ -777,14 +777,14 @@ function input(key, label, o = {}) {
 function radios(key, label, options) {
   return h("fieldset", null, h("legend", null, label), h(".pick", null, options.map(([v, a, b]) => {
     const i = h("input", { type: "radio", name: key, value: v, checked: draft[key] === v });
-    i.addEventListener("change", () => { draft[key] = v; void show(); });
+    i.addEventListener("change", () => { draft[key] = v; if (key === "kind" || key === "login") draft.connected = draft.offer = ""; void show(); });
     return h("label", null, i, h("span", null, h("b", null, a), h("br"), h("span.muted", null, b)));
   })));
 }
 const LOGS = { linux: "/var/log/audit/audit.log", windows: "Microsoft-Windows-Sysmon/Operational" };
-const FIELDS = ["kind", "elasticsearch", "kibana", "index", "space", "login", "user", "api", "alerts_ssh", "ca_file", "pin", "owner", "approved_by", "until", "seen"];
+const FIELDS = ["kind", "elasticsearch", "kibana", "index", "space", "login", "user", "api", "alerts_ssh", "splunk", "splunk_index", "alerts_index", "tenant", "client", "subscription", "resource_group", "workspace", "workspace_id", "tables", "ca_file", "pin", "owner", "approved_by", "until", "seen"];
 const settings = (more) => ({ ...Object.fromEntries(FIELDS.map((k) => [k, draft[k] || ""])), ...more });
-const ADDRESSES = ["elasticsearch", "kibana", "api", "ca_file"];
+const ADDRESSES = ["elasticsearch", "kibana", "api", "splunk", "tenant", "client", "ca_file"];
 const iso = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const later = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return iso(d); };
 
@@ -824,16 +824,26 @@ function setup(step) {
   let intro = "";
   if (draft.step === 1) {
     intro = "ProveFire asks this system whether an alarm went off. Your IT team knows these answers.";
-    const elastic = draft.kind === "elastic";
-    put(form, radios("kind", "Which alarm system do you use?", [["elastic", "Elastic Security", "Version 9"], ["wazuh", "Wazuh", "Version 4"]]));
+    const elastic = draft.kind === "elastic", splunk = draft.kind === "splunk", sentinel = draft.kind === "sentinel";
+    put(form, radios("kind", "Which alarm system do you use?", [["elastic", "Elastic Security", "Version 9"], ["wazuh", "Wazuh", "Version 4"], ["splunk", "Splunk", "Enterprise or Cloud"], ["sentinel", "Microsoft Sentinel", "Never tried with a real one"]]));
     if (elastic) put(form, h(".two", null, input("elasticsearch", "Address of Elasticsearch", { placeholder: "https://elastic.example.com:9200" }), input("kibana", "Address of Kibana", { placeholder: "https://kibana.example.com" })),
       input("index", "Where the computers' logs are stored", { value: "logs-*,auditbeat-*", help: "The name of the index. The suggested one fits most systems." }),
       radios("login", "How does ProveFire sign in?", [["key", "With an API key", "Recommended"], ["password", "With a name and password", ""]]),
       draft.login === "password" && input("user", "User name"));
+    else if (splunk) put(form, input("splunk", "Address of Splunk", { placeholder: "https://splunk.example.com:8089", help: "The address for programs. It usually ends in 8089 and is not the one of the web page." }),
+      input("splunk_index", "Where the computers' logs are stored", { value: "main", help: "The names of the indexes, with commas between them." }),
+      radios("login", "How does ProveFire sign in?", [["key", "With a token", "Recommended"], ["password", "With a name and password", ""]]),
+      draft.login === "password" && input("user", "User name"));
+    else if (sentinel) put(form, h(".alert.plain", null, h("p", null, "ProveFire's part for Microsoft Sentinel was built from Microsoft's documents. It has not been tried with a real one yet, so check its first results by hand.")),
+      h(".two", null, input("tenant", "Tenant ID", { placeholder: "00000000-0000-0000-0000-000000000000" }), input("client", "Client ID", { placeholder: "00000000-0000-0000-0000-000000000000" })),
+      h(".two", null, input("subscription", "Subscription ID", { placeholder: "00000000-0000-0000-0000-000000000000" }), input("resource_group", "Resource group")),
+      h(".two", null, input("workspace", "Name of the workspace"), input("workspace_id", "Workspace ID", { placeholder: "00000000-0000-0000-0000-000000000000" })),
+      input("tables", "Tables with the computers' logs", { value: "Event,Syslog", help: "For example Event for Windows, Syslog for Linux, DeviceProcessEvents for Microsoft Defender." }));
     else put(form, input("api", "Address of the Wazuh server", { placeholder: "https://wazuh.example.com:55000" }), input("user", "User name"),
       input("alerts_ssh", "Where to read the alarm file", { placeholder: "provefire@wazuh.example.com", optional: true, help: "The SSH address of the Wazuh server. Leave it empty if ProveFire runs on the Wazuh server itself." }));
-    put(form, input("secret", elastic && draft.login === "key" ? "API key" : "Password", { type: "password", help: "ProveFire forgets it when it closes and never writes it to a file." + (draft.connected ? " Leave it empty to keep the one you entered before." : ""), keep: Boolean(draft.connected) }));
-    put(form, h("details", { open: Boolean(draft.ca_file || (draft.space && draft.space !== "default")) }, h("summary", null, "More settings"), h(".stack", null, elastic && input("space", "Kibana space", { optional: true, placeholder: "default" }),
+    put(form, input("secret", sentinel ? "Client secret" : (elastic || splunk) && draft.login === "key" ? (splunk ? "Token" : "API key") : "Password", { type: "password", help: "ProveFire forgets it when it closes and never writes it to a file." + (draft.connected ? " Leave it empty to keep the one you entered before." : ""), keep: Boolean(draft.connected) }));
+    if (!sentinel) put(form, h("details", { open: Boolean(draft.ca_file || (splunk && draft.alerts_index) || (draft.space && draft.space !== "default")) }, h("summary", null, "More settings"), h(".stack", null, elastic && input("space", "Kibana space", { optional: true, placeholder: "default" }),
+      splunk && input("alerts_index", "Index of Enterprise Security for its findings", { optional: true, placeholder: "notable", help: "Only if your company uses Splunk Enterprise Security." }),
       input("ca_file", "File with your company's certificate authority", { optional: true, placeholder: "ca.pem", help: "Only if the server's certificate is not from a public authority." }))));
     if (draft.offer) put(form, h(".alert.plain.stack", null, h("h3", null, "Is this really your server?"), h("p", null, `${draft.offer.server}: ${CERTIFICATE[draft.offer.why] || CERTIFICATE.unknown}`), h("p", null, "Ask your IT team whether this fingerprint is right. Your password or key was not sent yet."), h("code", null, draft.offer.pin),
       h("label.agree", null, h("input", { type: "checkbox", required: true }), h("span", null, "My IT team confirmed this fingerprint"))));
@@ -882,7 +892,7 @@ function setup(step) {
       }));
   } else {
     intro = "Nothing has been saved yet.";
-    put(form, h("dl.facts", null, h("dt", null, "Alarm system"), h("dd", null, draft.kind === "elastic" ? "Elastic Security, " + draft.elasticsearch : "Wazuh, " + draft.api), h("dt", null, "Computers"), h("dd", null, draft.machines.map((m) => m.name).join(", ")),
+    put(form, h("dl.facts", null, h("dt", null, "Alarm system"), h("dd", null, { elastic: "Elastic Security, " + draft.elasticsearch, wazuh: "Wazuh, " + draft.api, splunk: "Splunk, " + draft.splunk, sentinel: "Microsoft Sentinel, workspace " + draft.workspace }[draft.kind]), h("dt", null, "Computers"), h("dd", null, draft.machines.map((m) => m.name).join(", ")),
       h("dt", null, "Permission"), h("dd", null, `${draft.approved_by} for ${draft.owner}, until ${day(draft.until)}`),
       (draft.other_hosts || []).length > 0 && [h("dt", null, "Also permitted"), h("dd", null, draft.other_hosts.join(", ") + " (in the permission, but in no test here)")]),
     S.ready && h(".alert.plain", null, h("p", null, "This replaces the present setup. ProveFire keeps a copy of the old files. Your approved tests stay approved.")),

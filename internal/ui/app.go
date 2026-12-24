@@ -276,6 +276,10 @@ func (a *app) system(s *check.Suite) systemJSON {
 		out.Kind = "elastic"
 	case s.SIEM.Wazuh != nil:
 		out.Kind = "wazuh"
+	case s.SIEM.Splunk != nil:
+		out.Kind = "splunk"
+	case s.SIEM.Sentinel != nil:
+		out.Kind = "sentinel"
 	}
 	switch {
 	case name == "":
@@ -283,6 +287,10 @@ func (a *app) system(s *check.Suite) systemJSON {
 		out.Goes = []string{s.SIEM.Elastic.Elasticsearch, s.SIEM.Elastic.Kibana}
 	case s.SIEM.Wazuh != nil:
 		out.Goes = []string{s.SIEM.Wazuh.API}
+	case s.SIEM.Splunk != nil:
+		out.Goes = []string{s.SIEM.Splunk.URL}
+	case s.SIEM.Sentinel != nil:
+		out.Goes = []string{siem.SentinelLogin}
 	}
 	out.Goes = slices.Compact(out.Goes)
 	out.HasSecret = name != "" && a.getenv(s, a.secret)(name) != ""

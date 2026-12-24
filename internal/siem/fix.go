@@ -113,7 +113,7 @@ func (e *Elastic) judge(ctx context.Context, raw, before map[string]any, f Fix, 
 		}
 		switch ok, err := e.preview(ctx, raw, l.Attempt); {
 		case err != nil:
-			f.Note = "whether it stays quiet for every everyday action could not be checked"
+			f.Note = "It could not be checked whether it stays quiet for every everyday action"
 		case ok:
 			f.Wrong = append(f.Wrong, l.Name)
 		default:

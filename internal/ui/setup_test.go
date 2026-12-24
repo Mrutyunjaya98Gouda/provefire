@@ -18,6 +18,7 @@ import (
 	lib "github.com/Mrutyunjaya98Gouda/provefire/internal/atomic"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
 )
 
 // elastic stands in for Elasticsearch and Kibana. It counts the passwords that
@@ -235,6 +236,44 @@ func TestWazuhSetup(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(s.dir, "suite.yaml"))
 	if !strings.Contains(string(b), "file: "+wazuhAlerts) || strings.Contains(string(b), "cat") {
 		t.Errorf("%s", b)
+	}
+}
+
+func TestSplunkAndSentinelSetup(t *testing.T) {
+	s := serve(t, Options{})
+	in := fill("")
+	in.Kind, in.Splunk, in.SplunkIndex, in.AlertsIndex = "splunk", "https://s.example:8089", "main,linux", "notable"
+	if code, text := s.post("setup", in, nil); code != 200 {
+		t.Fatalf("%d %s", code, text)
+	}
+	st := s.state()
+	if st.System.Kind != "splunk" || st.System.SecretName != "token" || !slices.Equal(st.System.Goes, []string{in.Splunk}) || st.Setup.SplunkIndex != "main,linux" || st.Setup.AlertsIndex != "notable" || st.Setup.Login != "key" {
+		t.Errorf("%+v", st)
+	}
+	in.Login, in.User, in.Seen, in.Machines[0].Kept = "password", "pf", st.Setup.Seen, true
+	if code, text := s.post("setup", in, nil); code != 200 {
+		t.Fatalf("%d %s", code, text)
+	}
+	if st = s.state(); st.Setup.Login != "password" || st.Setup.User != "pf" || st.System.SecretName != "password" {
+		t.Errorf("%+v", st)
+	}
+	const id = "00000000-0000-0000-0000-0000000000aa"
+	in.Kind, in.Tenant, in.Client, in.Subscription, in.WorkspaceID = "sentinel", id, id, id, id
+	in.ResourceGroup, in.Workspace, in.Tables, in.Seen = "rg", "ws", "Event, Syslog", st.Setup.Seen
+	if code, text := s.post("setup", in, nil); code != 200 {
+		t.Fatalf("%d %s", code, text)
+	}
+	st = s.state()
+	if st.System.Kind != "sentinel" || st.System.SecretName != "client secret" || !slices.Equal(st.System.Goes, []string{siem.SentinelLogin}) || st.Setup.Tables != "Event,Syslog" || st.Setup.Workspace != "ws" || st.Setup.Client != id {
+		t.Errorf("%+v", st)
+	}
+	b, _ := os.ReadFile(filepath.Join(s.dir, "suite.yaml"))
+	if strings.Contains(string(b), "splunk") || strings.Contains(string(b), "tls") {
+		t.Errorf("%s", b)
+	}
+	in.Seen, in.Tables = st.Setup.Seen, "Event | take 1"
+	if code, _ := s.post("setup", in, nil); code == 200 {
+		t.Error("a query was taken as a table")
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
@@ -615,14 +616,32 @@ type fired struct {
 	sid, rule string
 	time      time.Time
 	rows      []map[string]any
-	groupBy   []string
+	// texts are the rows as text, to look for a test in them.
+	texts   []string
+	groupBy []string
 	// query and the times are those of the job.
 	query, app string
 	from, to   time.Time
 	// counts is set if a row can stand for several events.
 	counts bool
-	// parts holds what the filter of the search lets through for one token.
+	// parsed is the search taken apart, or nil if it must not run.
+	parsed *parsed
+	// parts holds what the filter of the search lets through for each token,
+	// and for how many events of the test that is known.
 	parts map[string][]Event
+	known map[string]int
+}
+
+func (f *fired) show(rows []map[string]any) error {
+	f.rows, f.texts = rows, make([]string, len(rows))
+	for i, r := range rows {
+		b, err := json.Marshal(r)
+		if err != nil {
+			return err
+		}
+		f.texts[i] = string(b)
+	}
+	return nil
 }
 
 // Alerts looks into the results of every alert since this program started. An
@@ -636,13 +655,13 @@ func (s *Splunk) Alerts(ctx context.Context, tokens []string) (map[string][]Aler
 	fs, err := s.fired(ctx)
 	out := map[string][]Alert{}
 	for _, f := range fs {
+		ours, problem := s.belongs(ctx, f, events)
 		for _, t := range tokens {
-			ours, problem := s.belongs(ctx, f, t, events[t])
-			if ours {
+			if ours[t] {
 				out[t] = append(out[t], Alert{RuleID: f.rule, RuleName: f.rule, Time: f.time})
 			}
-			err = cmp.Or(err, problem)
 		}
+		err = cmp.Or(err, problem)
 	}
 	return out, err
 }
@@ -700,6 +719,7 @@ func (s *Splunk) load(ctx context.Context, f *fired) error {
 		return errors.New("the job is gone")
 	}
 	f.query, f.app, f.parts = strings.TrimSpace(es[0].Name), cmp.Or(es[0].ACL.App, s.app), map[string][]Event{}
+	f.known = map[string]int{}
 	if q := str(es[0].Content, "search"); q != "" {
 		f.query = q
 	}
@@ -714,71 +734,81 @@ func (s *Splunk) load(ctx context.Context, f *fired) error {
 	if err := s.get(ctx, job+"/results", url.Values{"count": {"10000"}}, &a); err != nil {
 		return err
 	}
-	f.rows = a.Results
+	if err := f.show(a.Results); err != nil {
+		return err
+	}
 	for _, x := range a.Fields {
 		if x.Rank != "" {
 			f.groupBy = append(f.groupBy, x.Name)
 		}
 	}
+	// What a dangerous search counted is not known. It is one of all alerts
+	// there: if a test is about its rule, the rule says so.
+	if p, err := s.parseSearch(ctx, f.app, f.query); err == nil && p.safe() == nil {
+		f.parsed, f.counts = p, p.counts() && !p.groups()
+	}
 	return nil
 }
 
-func (s *Splunk) belongs(ctx context.Context, f *fired, token string, events []Event) (bool, error) {
-	var ids []string
+// marksOf are the marks by which a line of a test is known: its token, and the
+// number that Linux gives to all lines of one event.
+func marksOf(token string, events []Event) []string {
+	out := []string{token}
 	for _, e := range events {
 		for _, m := range auditEvent.FindAllStringSubmatch(rawOf(e.Fields), -1) {
-			if !slices.Contains(ids, m[1]) {
-				ids = append(ids, m[1])
+			if id := "audit(" + m[1] + ")"; !slices.Contains(out, id) {
+				out = append(out, id)
 			}
 		}
 	}
-	for _, r := range f.rows {
-		b, err := json.Marshal(r)
-		if err != nil {
-			return false, err
-		}
-		if strings.Contains(string(b), token) || slices.ContainsFunc(ids, func(id string) bool { return strings.Contains(string(b), "audit("+id+")") }) {
-			return true, nil
-		}
-	}
-	if len(events) == 0 || len(f.rows) == 0 {
-		return false, nil
-	}
-	return s.grouped(ctx, f, token, events)
+	return out
 }
 
-// grouped tells whether one of the counted groups has an event of the test. For
-// that, the filter of the search must let the event through, and the event must
-// have all values by which the results are grouped.
-func (s *Splunk) grouped(ctx context.Context, f *fired, token string, events []Event) (bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	part, ok := f.parts[token]
-	if !ok {
-		p, err := s.parseSearch(ctx, f.app, f.query)
-		if err == nil {
-			err = p.safe()
+func anyOf(text string, marks []string) bool {
+	return slices.ContainsFunc(marks, func(m string) bool { return strings.Contains(text, m) })
+}
+
+// belongs tells to which tests an alert belongs. A result can name a test, or
+// count a group that has an event of it. For the second, the filter of the
+// search must let the event through, and the event must have all values by which
+// the results are grouped.
+func (s *Splunk) belongs(ctx context.Context, f *fired, events map[string][]Event) (map[string]bool, error) {
+	ours, ask := map[string]bool{}, map[string][]Event{}
+	for t, es := range events {
+		marks := marksOf(t, es)
+		switch {
+		case slices.ContainsFunc(f.texts, func(x string) bool { return anyOf(x, marks) }):
+			ours[t] = true
+		case len(es) == 0 || len(f.rows) == 0 || f.known[t] == len(es) || f.before(es):
+		default:
+			ask[t] = es
 		}
+	}
+	if len(ask) > 0 && f.parsed != nil && !f.counts {
+		// One search for all tests: there can be many alerts, and little time.
+		part, err := s.through(ctx, f.app, f.parsed, ask, f.from, f.to)
 		if err != nil {
-			// It is one of all alerts there. What is not known about it is said
-			// by its rule, if a test is about that.
-			f.parts[token] = nil
-			return false, nil
+			return ours, err
 		}
-		f.counts = p.counts() && !p.groups()
-		if part, err = s.through(ctx, f.app, p, token, events, f.from, f.to); err != nil {
-			return false, err
-		}
-		f.parts[token] = part
-	}
-	for _, e := range part {
-		for _, r := range f.rows {
-			if f.holds(r, e.Fields) {
-				return true, nil
-			}
+		for t, es := range ask {
+			f.parts[t], f.known[t] = part[t], len(es)
 		}
 	}
-	return false, nil
+	for t := range events {
+		for _, e := range f.parts[t] {
+			ours[t] = ours[t] || slices.ContainsFunc(f.rows, func(r map[string]any) bool { return f.holds(r, e.Fields) })
+		}
+	}
+	return ours, nil
+}
+
+// before tells whether the alert is older than the events. The clocks of two
+// servers of one Splunk can differ a little.
+func (f *fired) before(events []Event) bool {
+	return !f.time.IsZero() && !slices.ContainsFunc(events, func(e Event) bool {
+		at := unix(e.Fields[indexField])
+		return at.IsZero() || !f.time.Add(time.Minute).Before(at)
+	})
 }
 
 // holds tells whether a row stands for an event that came through the filter. A
@@ -809,24 +839,31 @@ func same(a, b any) bool {
 }
 
 // through runs the filter of a search, which is everything before the first
-// step that counts, and returns the events of a test that come through.
-func (s *Splunk) through(ctx context.Context, app string, p *parsed, token string, events []Event, from, to time.Time) ([]Event, error) {
-	terms := []string{quote(token)}
-	for _, e := range events {
-		for _, m := range auditEvent.FindAllStringSubmatch(rawOf(e.Fields), -1) {
-			if t := quote("audit(" + m[1] + ")"); !slices.Contains(terms, t) {
-				terms = append(terms, t)
-			}
+// step that counts, and returns the events of each test that come through.
+func (s *Splunk) through(ctx context.Context, app string, p *parsed, events map[string][]Event, from, to time.Time) (map[string][]Event, error) {
+	marks, terms := map[string][]string{}, []string{}
+	for _, t := range slices.Sorted(maps.Keys(events)) {
+		marks[t] = marksOf(t, events[t])
+		for _, m := range marks[t] {
+			terms = append(terms, quote(m))
 		}
 	}
 	// Our filter comes last, because a step before it may need all events.
-	rows, err := s.search(ctx, app, p.Events+" | search _raw IN ("+strings.Join(stars(terms), ", ")+") | head 1000 | fields *", from, to)
+	const most = 10000
+	rows, err := s.search(ctx, app, fmt.Sprintf("%s | search _raw IN (%s) | head %d | fields *", p.Events, strings.Join(stars(terms), ", "), most), from, to)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Event, len(rows))
-	for i, r := range rows {
-		out[i] = Event{Fields: r}
+	if len(rows) == most {
+		return nil, fmt.Errorf("%w: the search finds too many events of the tests", ErrCannot)
+	}
+	out := map[string][]Event{}
+	for _, r := range rows {
+		for t, m := range marks {
+			if anyOf(rawOf(r), m) {
+				out[t] = append(out[t], Event{Fields: r})
+			}
+		}
 	}
 	return out, nil
 }
@@ -864,11 +901,12 @@ func (s *Splunk) match(ctx context.Context, r *Rule, p *parsed, a Attempt) (Matc
 	}
 	from, to := span(a.Events)
 	app := str(r.raw, "app")
-	part, err := s.through(ctx, app, p, a.Token, a.Events, from, to)
+	mine := map[string][]Event{a.Token: a.Events}
+	parts, err := s.through(ctx, app, p, mine, from, to)
 	if err != nil {
 		return Match{}, err
 	}
-	if len(part) == 0 {
+	if len(parts[a.Token]) == 0 {
 		m := Match{Detail: "the search does not find the event"}
 		for _, f := range p.fields() {
 			if !slices.ContainsFunc(a.Events, func(e Event) bool { return e.Fields[f] != nil }) {
@@ -877,7 +915,7 @@ func (s *Splunk) match(ctx context.Context, r *Rule, p *parsed, a Attempt) (Matc
 		}
 		return m, nil
 	}
-	rows := len(part)
+	rows := len(parts[a.Token])
 	if p.Reports != "" {
 		// The steps after the filter can count, so they get as much time as the
 		// rule gives them.
@@ -888,8 +926,11 @@ func (s *Splunk) match(ctx context.Context, r *Rule, p *parsed, a Attempt) (Matc
 		if err != nil {
 			return Match{}, err
 		}
-		f := fired{rows: found, groupBy: p.by(), counts: p.counts() && !p.groups(), parts: map[string][]Event{a.Token: part}}
-		if ours, err := s.belongs(ctx, &f, a.Token, a.Events); err != nil || !ours {
+		f := fired{groupBy: p.by(), parts: parts, known: map[string]int{a.Token: len(a.Events)}}
+		if err := f.show(found); err != nil {
+			return Match{}, err
+		}
+		if ours, err := s.belongs(ctx, &f, mine); err != nil || !ours[a.Token] {
 			return Match{Detail: "the search finds the event, but a later step drops it: " + clip(p.Reports)}, err
 		}
 		rows = len(found)

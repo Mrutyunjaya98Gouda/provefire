@@ -33,6 +33,16 @@ type Setup struct {
 	User          string    `json:"user"`
 	API           string    `json:"api"`
 	AlertsSSH     string    `json:"alerts_ssh"`
+	Splunk        string    `json:"splunk"`
+	SplunkIndex   string    `json:"splunk_index"`
+	AlertsIndex   string    `json:"alerts_index"`
+	Tenant        string    `json:"tenant"`
+	Client        string    `json:"client"`
+	Subscription  string    `json:"subscription"`
+	ResourceGroup string    `json:"resource_group"`
+	Workspace     string    `json:"workspace"`
+	WorkspaceID   string    `json:"workspace_id"`
+	Tables        string    `json:"tables"`
 	CAFile        string    `json:"ca_file"`
 	Pin           string    `json:"pin"`
 	Secret        string    `json:"secret,omitempty"`
@@ -65,6 +75,9 @@ const (
 	keyName      = "ELASTIC_API_KEY"
 	elasticName  = "ELASTIC_PASSWORD"
 	wazuhName    = "WAZUH_PASSWORD"
+	tokenName    = "SPLUNK_TOKEN"
+	splunkName   = "SPLUNK_PASSWORD"
+	sentinelName = "SENTINEL_SECRET"
 	wazuhAlerts  = "/var/ossec/logs/alerts/alerts.json"
 	firstWait    = "5m" // the interval of most rules of Elastic
 	probeTimeout = 40 * time.Second
@@ -115,7 +128,7 @@ func agentCommand(address, log string) ([]string, error) {
 // or a new node, and leaves settings alone that the page does not know.
 func (s Setup) system(root *yaml.Node) error {
 	parts := child(root, "siem", yaml.MappingNode)
-	for _, other := range []string{"elastic", "wazuh", "files"} {
+	for _, other := range []string{"elastic", "wazuh", "splunk", "sentinel", "files"} {
 		if other != s.Kind {
 			drop(parts, other)
 		}
@@ -146,6 +159,34 @@ func (s Setup) system(root *yaml.Node) error {
 		put("api", s.API)
 		put("user", s.User)
 		put("password_env", keep2(n, "password_env", wazuhName))
+	case "splunk":
+		put("url", s.Splunk)
+		put("events_index", s.SplunkIndex)
+		put("alerts_index", s.AlertsIndex)
+		switch s.Login {
+		case "key":
+			put("token_env", keep2(n, "token_env", tokenName))
+			put("user", "")
+			put("password_env", "")
+		case "password":
+			put("token_env", "")
+			put("user", s.User)
+			put("password_env", keep2(n, "password_env", splunkName))
+		default:
+			return errors.New("choose how ProveFire signs in")
+		}
+	case "sentinel":
+		put("tenant", s.Tenant)
+		put("client", s.Client)
+		put("secret_env", keep2(n, "secret_env", sentinelName))
+		put("subscription", s.Subscription)
+		put("resource_group", s.ResourceGroup)
+		put("workspace", s.Workspace)
+		put("workspace_id", s.WorkspaceID)
+		tables := strings.FieldsFunc(s.Tables, func(r rune) bool { return r == ',' || r == ' ' })
+		if err := set(n, "tables", tables); err != nil {
+			return err
+		}
 	default:
 		return errors.New("choose the alarm system")
 	}
@@ -155,6 +196,9 @@ func (s Setup) system(root *yaml.Node) error {
 		} else if err := set(n, k, strings.TrimSpace(values[k])); err != nil {
 			return err
 		}
+	}
+	if s.Kind == "sentinel" {
+		return nil // Microsoft's own addresses, with certificates that everybody knows
 	}
 	drop(n, "tls")
 	if s.CAFile != "" {
@@ -235,6 +279,17 @@ func readSetup(f *files) Setup {
 		s.Kind, s.API, s.User, s.CAFile, s.Pin = "wazuh", c.API, c.User, c.TLS.CAFile, c.TLS.PinSHA256
 		s.AlertsSSH = sshOf(c.Alerts.Command)
 	}
+	if c := f.suite.SIEM.Splunk; c != nil {
+		s.Kind, s.Splunk, s.SplunkIndex, s.AlertsIndex = "splunk", c.URL, c.Events, c.AlertsIndex
+		s.User, s.CAFile, s.Pin = c.User, c.TLS.CAFile, c.TLS.PinSHA256
+		if c.TokenEnv == "" {
+			s.Login = "password"
+		}
+	}
+	if c := f.suite.SIEM.Sentinel; c != nil {
+		s.Kind, s.Tenant, s.Client, s.Subscription = "sentinel", c.Tenant, c.Client, c.Subscription
+		s.ResourceGroup, s.Workspace, s.WorkspaceID, s.Tables = c.ResourceGroup, c.Workspace, c.WorkspaceID, strings.Join(c.Tables, ",")
+	}
 	for _, t := range f.suite.Targets {
 		m := Machine{Name: t.Name, System: t.OS(), Kept: true, SSH: sshOf(t.Agent), Log: t.HostLog, Sensors: t.Sensors}
 		if len(t.Agent) > 0 && m.SSH == "" {
@@ -260,8 +315,13 @@ func readSetup(f *files) Setup {
 
 // servers are the addresses that the setup names.
 func (s Setup) servers() []string {
-	if s.Kind == "wazuh" {
+	switch s.Kind {
+	case "wazuh":
 		return []string{strings.TrimSpace(s.API)}
+	case "splunk":
+		return []string{strings.TrimSpace(s.Splunk)}
+	case "sentinel":
+		return nil
 	}
 	return []string{strings.TrimSpace(s.Elasticsearch), strings.TrimSpace(s.Kibana)}
 }

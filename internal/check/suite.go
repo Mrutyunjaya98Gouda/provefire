@@ -31,7 +31,9 @@ type Suite struct {
 		Elastic *siem.ElasticConfig `yaml:"elastic"`
 		Wazuh   *siem.WazuhConfig   `yaml:"wazuh"`
 		Splunk  *siem.SplunkConfig  `yaml:"splunk"`
-		Files   *FilesConfig        `yaml:"files"`
+		// Sentinel was never tried with the real service.
+		Sentinel *siem.SentinelConfig `yaml:"sentinel"`
+		Files    *FilesConfig         `yaml:"files"`
 	} `yaml:"siem"`
 	// Delivery is where alerts end up for people, as JSON lines.
 	Delivery  *siem.Lines    `yaml:"delivery"`
@@ -199,13 +201,13 @@ func parseSuite(b []byte, draft bool) (*Suite, error) {
 		bad("wait is longer than %s", maxWait)
 	}
 	n := 0
-	for _, set := range []bool{s.SIEM.Elastic != nil, s.SIEM.Wazuh != nil, s.SIEM.Splunk != nil, s.SIEM.Files != nil} {
+	for _, set := range []bool{s.SIEM.Elastic != nil, s.SIEM.Wazuh != nil, s.SIEM.Splunk != nil, s.SIEM.Sentinel != nil, s.SIEM.Files != nil} {
 		if set {
 			n++
 		}
 	}
 	if n != 1 {
-		bad("siem needs exactly one of elastic, wazuh, splunk and files")
+		bad("siem needs exactly one of elastic, wazuh, splunk, sentinel and files")
 	}
 	var names []string
 	for _, t := range s.Targets {
@@ -286,6 +288,10 @@ func (s *Suite) Secret() Secret {
 			name, kind = c.PasswordEnv, "password"
 		}
 		return Secret{name, strings.Join([]string{"splunk", c.URL, c.User, c.TLS.CAFile, c.TLS.PinSHA256}, "\n"), kind}
+	case s.SIEM.Sentinel != nil:
+		// It always goes to Microsoft's own address.
+		c := s.SIEM.Sentinel
+		return Secret{c.SecretEnv, strings.Join([]string{"sentinel", c.Tenant, c.Client}, "\n"), "client secret"}
 	}
 	return Secret{}
 }
@@ -314,9 +320,10 @@ func (s *Suite) Connect(getenv func(string) string) (siem.SIEM, error) {
 		return siem.NewElastic(*s.SIEM.Elastic, getenv)
 	case s.SIEM.Wazuh != nil:
 		return siem.NewWazuh(*s.SIEM.Wazuh, getenv)
-	}
-	if s.SIEM.Splunk != nil {
+	case s.SIEM.Splunk != nil:
 		return siem.NewSplunk(*s.SIEM.Splunk, getenv)
+	case s.SIEM.Sentinel != nil:
+		return siem.NewSentinel(*s.SIEM.Sentinel, getenv)
 	}
 	f := s.SIEM.Files
 	if f.RuleField == "" {

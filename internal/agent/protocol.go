@@ -16,8 +16,9 @@ import (
 // Protocol is the version of the messages.
 const Protocol = 2
 
-// DefaultTimeout is for variants that name none.
-const DefaultTimeout = 30 * time.Second
+// DefaultTimeout is for variants that name none. Some of the tests for Windows
+// need more than half a minute.
+const DefaultTimeout = 2 * time.Minute
 
 // TokenEnv is the name under which a drill gets its token.
 const TokenEnv = "PROVEFIRE_TOKEN"
