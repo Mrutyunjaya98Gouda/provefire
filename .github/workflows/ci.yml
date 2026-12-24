@@ -24,7 +24,9 @@ jobs:
         with: {persist-credentials: false}
       - run: sudo apt-get update && sudo apt-get install -y auditd
       - run: CGO_ENABLED=0 go build -o provefire ./cmd/provefire
-      - run: sed -i "s/hostname:.*/hostname: $(hostname)/" lab/scope.yaml
+      - name: Name this machine in the scope
+        run: |
+          sed -i "s/hostname:.*/hostname: $(hostname)/" lab/scope.yaml
       - run: sudo lab/up.sh
       - run: sudo python3 lab/faults.py wazuh
       - run: sudo python3 lab/faults.py elastic
