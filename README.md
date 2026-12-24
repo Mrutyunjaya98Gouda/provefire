@@ -2,11 +2,22 @@
 
 ProveFire checks whether your security alerts really go off. It runs a harmless simulated attack on a machine that you may test, waits for the alert, and if none comes, names the step where it was lost.
 
-> **Unfinished, not released.** The program works from end to end, but it has **no simulated attacks of its own**. It can turn tests from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) into drills, and none of those has been run yet. Everything below was tested with placeholder commands that only write a marker file. There has been no independent security review.
+> **Unfinished, not released.** The program works from end to end, but it has **no simulated attacks of its own**. It turns tests from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) into drills. So far 12 of them were run, and all 12 only read information. There has been no independent security review.
 
 ```
 missed        this-machine placeholder-marker/plain, rule pf-ok
               broken at "parsed": the rule needs process.args, which the event does not have
+```
+
+```mermaid
+flowchart LR
+  S[Scope: written permission] --> P
+  D[Drill: reviewed commands] --> P[provefire run]
+  P <-->|local, SSH or Docker| A[Agent on the tested machine]
+  A -->|harmless command with a token| L[Sensor and log]
+  L --> E[Elastic, Wazuh or JSON lines]
+  E -->|events, rules, alerts| P
+  P --> R[Report with the broken step]
 ```
 
 ## How it finds the broken step
@@ -37,6 +48,10 @@ A step that could not be checked is shown as unknown. If the SIEM does not answe
 | Wazuh 4.14.1 | 8 | 16 | 14 | 2 | 0 |
 
 "Narrowed down" means that the broken step was listed as unchecked, but not named as the cause. It happens with Wazuh when it keeps no copy of all events. The situations include one where nothing is broken, and ones where the right answer is "inconclusive". The author of the program also chose the faults, so this shows that it works as designed, not how it does in your network. All answers: [`results-elastic.json`](lab/results-elastic.json), [`results-wazuh.json`](lab/results-wazuh.json).
+
+**Real tests.** 12 tests from Atomic Red Team ran on one cloud machine as the user `nobody` ([results](lab/results-atomic.json), [script](lab/atomic.py)). In the first run Elastic raised 9 of 12 alerts. ProveFire's report led to the reasons for the other three: a program that two tests need was not installed, and one lab rule expected `ss` where the test fell back to `lsof`. After installing the program and correcting the rule, 12 of 12 alerts came. The Elastic rules were written for this lab, and the Wazuh rule reports every recorded command, so this does not say how good any vendor's rules are.
+
+`lab/ssh.sh` runs a target over SSH and breaks the connection in the middle. The command stops and nothing is left.
 
 ## Try it
 

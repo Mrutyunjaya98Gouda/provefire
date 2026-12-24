@@ -83,3 +83,16 @@ func TestParseRefuses(t *testing.T) {
 		}
 	}
 }
+
+func FuzzParse(f *testing.F) {
+	f.Add([]byte(good))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		s, err := Parse(b)
+		if err != nil {
+			return
+		}
+		if s.AllowHost("", "", s.Approved.Time) == nil || s.Expires.Sub(s.Approved.Time) > MaxLifetime {
+			t.Errorf("accepted %+v", s)
+		}
+	})
+}

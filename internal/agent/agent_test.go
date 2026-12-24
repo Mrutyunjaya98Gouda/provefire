@@ -350,3 +350,51 @@ type=CWD msg=audit(1.1:9): cwd=` + hexed + `
 		t.Error("accepted a device")
 	}
 }
+
+func FuzzSearchLog(f *testing.F) {
+	f.Add([]byte("type=CWD msg=audit(1.1:7): cwd=\"/tmp/" + tok + "\"\ntype=A msg=audit(1.1:7): x"))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		p := filepath.Join(t.TempDir(), "log")
+		if err := os.WriteFile(p, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got, err := SearchLog(p, []string{tok})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The fuzzer can put a token directly behind another match.
+		if strings.Contains("\n"+string(b)+"\n", " "+tok+" ") && len(got[tok].Lines) == 0 {
+			t.Error("a token was not found")
+		}
+	})
+}
+
+func BenchmarkSearchLog(b *testing.B) {
+	p := filepath.Join(b.TempDir(), "log")
+	line := `type=SYSCALL msg=audit(1798053918.841:1545): arch=c000003e syscall=59 success=yes exit=0 comm="touch" exe="/usr/bin/touch" key="k"` + "\n"
+	if err := os.WriteFile(p, []byte(strings.Repeat(line, 100<<20/len(line))), 0o600); err != nil {
+		b.Fatal(err)
+	}
+	b.SetBytes(100 << 20)
+	for b.Loop() {
+		if _, err := SearchLog(p, []string{tok}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkRun(b *testing.B) {
+	root := b.TempDir()
+	for _, d := range []string{"tmp", "var/tmp"} {
+		_ = os.MkdirAll(filepath.Join(root, d), 0o755)
+	}
+	r, err := NewRunner(root)
+	if err != nil {
+		b.Fatal(err)
+	}
+	for b.Loop() {
+		if res := r.Run(context.Background(), tok, &drill.Drill{}, drill.Variant{Run: []string{"touch", "marker"}}); res.Outcome != Ran || !res.Cleanup.OK {
+			b.Fatalf("%+v", res)
+		}
+	}
+}

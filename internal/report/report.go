@@ -50,6 +50,12 @@ func Reason(r check.Result) string {
 				parts = append(parts, "the rule does match when tested, so look at its schedule, suppression and lookback")
 			}
 		}
+		if (d.Cause == check.Matched || d.Cause == check.Parsed) && len(r.Programs) > 0 {
+			parts = append(parts, "programs that really started: "+strings.Join(r.Programs, ", "))
+		}
+		if f := r.Chain[check.Ran]; r.Status == check.StatusMissed && d.Cause != check.Ran && f.Detail != "" {
+			parts = append(parts, f.Detail)
+		}
 		if len(d.Suspects) > 0 {
 			parts = append(parts, "it could also be "+steps(d.Suspects)+", which could not be checked")
 		}

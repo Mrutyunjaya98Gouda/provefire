@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -52,6 +53,9 @@ type Result struct {
 	KnownGap   string           `json:"known_gap,omitempty"`
 	Note       string           `json:"note,omitempty"`
 	Attempt    *agent.Result    `json:"attempt,omitempty"`
+	// Programs lists what the machine's own log saw starting. A program that is
+	// not installed is missing here, although the shell around it ran.
+	Programs []string `json:"programs,omitempty"`
 }
 
 // Status is the answer in one word.
@@ -256,8 +260,9 @@ func (r *Runner) watch(ctx context.Context, all []*attempt, s *session) {
 	}
 	for _, a := range as {
 		a.events, a.log = events[a.token], logs[a.token].Lines
+		a.Programs = programs(a.log)
 		a.Chain = map[Step]Finding{
-			Ran:       {State: OK},
+			Ran:       ranFinding(a.Attempt),
 			Recorded:  seen(len(a.log), logErr, "in the machine's own log"),
 			Shipped:   seen(len(a.events), eventErr, "in the SIEM"),
 			Delivered: seen(len(delivered[a.token]), deliveryErr, "at the end of the line"),
@@ -265,6 +270,25 @@ func (r *Runner) watch(ctx context.Context, all []*attempt, s *session) {
 		r.explain(ctx, a, rules[a.Rule], ruleErr[a.Rule], alertErr, s.ahead)
 	}
 	r.judgeLookalikes(as)
+}
+
+func ranFinding(r *agent.Result) Finding {
+	if r.Exit != 0 {
+		return Finding{OK, fmt.Sprintf("it ended with code %d, so a part of it may not have worked", r.Exit)}
+	}
+	return Finding{State: OK}
+}
+
+var auditExe = regexp.MustCompile(`type=SYSCALL .*\bexe="([^"]+)"`)
+
+func programs(log []string) []string {
+	var out []string
+	for _, l := range log {
+		if m := auditExe.FindStringSubmatch(l); m != nil && !slices.Contains(out, m[1]) {
+			out = append(out, m[1])
+		}
+	}
+	return out
 }
 
 func seen(n int, err error, where string) Finding {

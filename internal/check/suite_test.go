@@ -32,6 +32,18 @@ func TestParseSuite(t *testing.T) {
 	}
 }
 
+func TestPrograms(t *testing.T) {
+	got := programs([]string{
+		`type=SYSCALL msg=audit(1.1:7): comm="sh" exe="/usr/bin/dash" key=(null)`,
+		`type=EXECVE msg=audit(1.1:7): a0="exe=x"`,
+		`type=SYSCALL msg=audit(1.1:8): comm="sh" exe="/usr/bin/dash"`,
+		`type=SYSCALL msg=audit(1.1:9): comm="id" exe="/usr/bin/id"`,
+	})
+	if len(got) != 2 || got[0] != "/usr/bin/dash" || got[1] != "/usr/bin/id" {
+		t.Errorf("%q", got)
+	}
+}
+
 func TestExitCode(t *testing.T) {
 	miss, open, ok := Result{Status: StatusMissed}, Result{Status: StatusInconclusive}, Result{Status: StatusDetected}
 	dirty := Result{Status: StatusDetected, Attempt: &agent.Result{}}
@@ -46,4 +58,13 @@ func TestExitCode(t *testing.T) {
 			t.Errorf("%d: %d, want %d", i, got, c.want)
 		}
 	}
+}
+
+func FuzzParseSuite(f *testing.F) {
+	f.Add([]byte(goodSuite))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		if s, err := ParseSuite(b); err == nil && (len(s.Checks) == 0 || len(s.Targets) == 0 || s.Scope == "") {
+			t.Error("accepted a suite that tests nothing")
+		}
+	})
 }

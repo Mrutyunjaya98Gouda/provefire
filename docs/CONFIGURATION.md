@@ -47,7 +47,7 @@ known_gaps:                # accepted misses, until a day
   - {drill: my-drill, variant: plain, reason: rule in work, until: 2027-01-31}
 ```
 
-The program must be installed on each tested machine, in the same version. `agent` can be any command that starts it, for example `docker exec -i NAME provefire agent`. Docker was tested. SSH and kubectl were not.
+The program must be installed on each tested machine, in the same version. `agent` can be any command that starts it, for example `docker exec -i NAME provefire agent`. SSH and Docker were tested, kubectl was not.
 
 **Wazuh**
 

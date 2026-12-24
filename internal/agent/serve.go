@@ -2,6 +2,7 @@ package agent
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -156,7 +157,7 @@ var auditID = regexp.MustCompile(`msg=audit\(([0-9.]+:[0-9]+)\)`)
 
 const (
 	maxLogTail  = 256 << 20
-	maxLogLines = 40
+	maxLogLines = 400
 )
 
 // SearchLog looks for tokens in the last part of a log and of its previous
@@ -177,70 +178,95 @@ func SearchLog(path string, tokens []string) (map[string]Found, error) {
 		byNeedle[strings.ToUpper(hex.EncodeToString([]byte(t)))] = t
 		found[t] = Found{}
 	}
-	needle := regexp.MustCompile(`pf[0-9a-f]{16}|7066(?:3[0-9]|6[1-6]){16}`)
+	files := []string{path + ".1", path}
+	// First pass: which lines and which audit events carry a token. The log can
+	// be large and this may be a busy server, so it is read as a stream.
 	eventToken := map[string]string{}
-	var lines []string
-	for _, p := range []string{path + ".1", path} {
-		part, err := tail(p, maxLogTail)
-		if err != nil {
-			if p != path && errors.Is(err, os.ErrNotExist) {
-				continue
+	for _, p := range files {
+		err := eachLine(p, func(l []byte) {
+			if t := tokenIn(l, byNeedle); t != "" {
+				if id := auditID.FindSubmatch(l); id != nil {
+					eventToken[string(id[1])] = t
+				}
 			}
+		})
+		if err != nil && (p == path || !errors.Is(err, os.ErrNotExist)) {
 			return nil, err
 		}
-		lines = append(lines, part...)
 	}
-	owner := make([]string, len(lines))
-	for i, l := range lines {
-		for _, m := range needle.FindAllString(l, -1) {
-			if t, ok := byNeedle[m]; ok {
-				owner[i] = t
-				if id := auditID.FindStringSubmatch(l); id != nil {
-					eventToken[id[1]] = t
+	// Second pass: all lines of those events.
+	for _, p := range files {
+		err := eachLine(p, func(l []byte) {
+			t := tokenIn(l, byNeedle)
+			if t == "" && len(eventToken) > 0 {
+				if id := auditID.FindSubmatch(l); id != nil {
+					t = eventToken[string(id[1])]
 				}
-				break
 			}
-		}
-	}
-	for i, l := range lines {
-		t := owner[i]
-		if t == "" {
-			if id := auditID.FindStringSubmatch(l); id != nil {
-				t = eventToken[id[1]]
+			if t == "" {
+				return
 			}
-		}
-		if t == "" {
-			continue
-		}
-		if f := found[t]; len(f.Lines) < maxLogLines {
-			f.Lines = append(f.Lines, l)
-			found[t] = f
+			if f := found[t]; len(f.Lines) < maxLogLines {
+				f.Lines = append(f.Lines, string(l))
+				found[t] = f
+			}
+		})
+		if err != nil && (p == path || !errors.Is(err, os.ErrNotExist)) {
+			return nil, err
 		}
 	}
 	return found, nil
 }
 
-func tail(path string, limit int64) ([]string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
+var (
+	needle     = regexp.MustCompile(`pf[0-9a-f]{16}|7066(?:3[0-9]|6[1-6]){16}`)
+	plainStart = []byte("pf")
+	hexStart   = []byte("7066")
+)
+
+func tokenIn(l []byte, byNeedle map[string]string) string {
+	if !bytes.Contains(l, plainStart) && !bytes.Contains(l, hexStart) {
+		return ""
 	}
-	defer f.Close()
-	st, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !st.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a file", path)
-	}
-	if st.Size() > limit {
-		if _, err := f.Seek(-limit, io.SeekEnd); err != nil {
-			return nil, err
+	for _, m := range needle.FindAll(l, -1) {
+		if t := byNeedle[string(m)]; t != "" {
+			return t
 		}
 	}
-	b, err := io.ReadAll(io.LimitReader(f, limit))
+	return ""
+}
+
+// eachLine reads the last part of a file. The slice is only valid during the
+// call. A line longer than the buffer is seen in pieces.
+func eachLine(path string, f func([]byte)) error {
+	file, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return strings.Split(string(b), "\n"), nil
+	defer file.Close()
+	st, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return fmt.Errorf("%s is not a file", path)
+	}
+	if st.Size() > maxLogTail {
+		if _, err := file.Seek(-maxLogTail, io.SeekEnd); err != nil {
+			return err
+		}
+	}
+	r := bufio.NewReaderSize(io.LimitReader(file, maxLogTail), 1<<20)
+	for {
+		l, err := r.ReadSlice('\n')
+		if len(l) > 0 {
+			f(bytes.TrimSuffix(l, []byte("\n")))
+		}
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil && !errors.Is(err, bufio.ErrBufferFull) {
+			return err
+		}
+	}
 }

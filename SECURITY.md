@@ -14,6 +14,7 @@ Please report a weakness privately to the owner of this repository, not in a pub
 | Secrets in a report | Output of commands is counted and discarded | `TestOutputIsOnlyCounted` |
 | Passwords | Only from environment variables. No unencrypted connection except to this machine, no redirects, no way to skip the certificate check | `TestClientRefusesUnsafeAddresses`, `TestPinnedCertificate` |
 | A report that attacks its reader | Text is escaped in every form | `TestReportForms` |
+| A full disk | Nothing runs if the cleanup journal cannot be written | `TestFullDiskForTheJournal`, `TestFullDiskForTheDrill` |
 | A broken SIEM looks like a good result | Failures are "inconclusive" and set the exit code | `TestBrokenSIEMIsNotAPass` |
 
 ## What is not protected

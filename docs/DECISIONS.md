@@ -8,4 +8,5 @@
 6. **The agent runs under the connection.** If the connection ends, the agent cleans up and exits. There is no service to maintain on the tested machine.
 7. **No way to skip the certificate check.** Self-signed servers can be pinned.
 8. **Attacks come from Atomic Red Team, and each one is approved.** The owner decided this on 24 December 2026. ProveFire holds no copy of the library. It converts single tests from the user's copy, and the approval is bound to the exact text.
-9. **Tests with their own cleanup are refused.** After a crash, ProveFire would have to run a stored command to undo them, and could not check the result.
+9. **The report names the programs that really started.** A shell script can end without an error although the program that it needs is not installed. The first real tests showed this: the rule looked wrong, and the program was missing.
+10. **Tests with their own cleanup are refused.** After a crash, ProveFire would have to run a stored command to undo them, and could not check the result.
