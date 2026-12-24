@@ -11,8 +11,8 @@
 | 5. Failure | Passed | Killed agent, lost connection, full disk, half-written input, SIEM that refuses, does not answer or answers only in part, agent that hangs |
 | 6. Build | Passed | One dependency, locked. `build.sh` gives the same bytes twice |
 | 7. CI | Passed | Green on `main`: tests on x86-64 and ARM64, the lab with Elastic and Wazuh on x86-64 |
-| 8. Supply chain | Open | Actions pinned, `govulncheck` in CI, SBOM and checksums from `build.sh`. CodeQL and provenance need a public repository |
+| 8. Supply chain | Open | Actions pinned, `govulncheck` in CI, SBOM and checksums from `build.sh`. CodeQL runs on each pull request and on `main`: one finding, which is [accepted with a reason](DECISIONS.md). Version 0.1.0 was built while the repository was private, so it has no provenance. The next release gets it |
 | 9. Operation | Open | JSON report, `doctor`, cleanup after a crash. There is no service to run. An upgrade was not tested |
 | 10. Performance | Passed | On a cloud machine with 4 cores: 9 ms for each attempt with cleanup. Searching 100 MB of audit log takes 0.12 s and 2 MB of memory (`go test ./internal/agent -run '^$' -bench .`). The wait for the alert decides the length of a run |
-| 11. Release | Open | `build.sh 0.1.0` was run, and the program worked in clean Debian 12 and Alpine 3 containers. The release workflow was never started, and nothing is published |
+| 11. Release | Passed | [0.1.0](https://github.com/Mrutyunjaya98Gouda/provefire/releases/tag/v0.1.0), a pre-release. The published files match their checksums, and the install steps of the README were followed in a clean Debian 12 container (x86-64). The ARM64 file was not started |
 | 12. Documentation | Passed | Quick start followed from a clean clone, configuration, diagram, limits, troubleshooting |

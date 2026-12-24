@@ -13,3 +13,4 @@
 11. **The agent adopts orphans.** A token in the environment is not enough, because a program can start another one with an empty environment. The review showed that the cleanup then said "ok" while the program ran on. Now the kernel hands every orphan of a drill to the agent.
 12. **A look-alike is only "quiet" if an alert could have come:** its event arrived, on time, and the rule is known to work. Anything else is "inconclusive".
 13. **ProveFire asks Elasticsearch for its rights before a search.** A search leaves out an index that the account may not read, and the empty answer looks like "no alert".
+14. **One CodeQL finding is accepted: `go/disabled-certificate-check` in `internal/siem/http.go`.** With `pin_sha256`, Go's usual check is switched off and replaced by a stricter one: the server must show exactly the pinned certificate. `TestPinnedCertificate` shows that the right one is accepted, and that a wrong pin and a missing pin are refused.

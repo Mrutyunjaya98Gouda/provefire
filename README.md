@@ -53,6 +53,18 @@ A step that could not be checked is shown as unknown. If the SIEM does not answe
 
 `lab/ssh.sh` runs a target over SSH and breaks the connection in the middle. The command stops and nothing is left.
 
+## Install
+
+For Linux on x86-64 (use `arm64` in the name for ARM):
+
+```sh
+base=https://github.com/Mrutyunjaya98Gouda/provefire/releases/download/v0.1.0
+curl -fLO "$base/provefire-0.1.0-linux-amd64" -O "$base/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS
+sudo install -m 755 provefire-0.1.0-linux-amd64 /usr/local/bin/provefire
+provefire version
+```
+
 ## Try it
 
 You need Go, and for the lab also Docker, auditd and root. The lab replaces the audit rules of the machine, so use one that you can throw away.
