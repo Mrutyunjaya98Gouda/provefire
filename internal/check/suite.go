@@ -2,6 +2,7 @@ package check
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -47,6 +48,8 @@ type FilesConfig struct {
 // Target is one machine.
 type Target struct {
 	Name string `yaml:"name"`
+	// System is linux, which is also meant if it is missing, or windows.
+	System string `yaml:"system"`
 	// Agent is the command that starts the agent, for example through ssh.
 	// Without it the agent runs on this machine.
 	Agent []string `yaml:"agent"`
@@ -56,6 +59,18 @@ type Target struct {
 	// Sensors should run on this machine, by the id of a known one or by the
 	// name of the program.
 	Sensors []string `yaml:"sensors"`
+}
+
+// OS is the system that this machine should have.
+func (t Target) OS() string { return cmp.Or(t.System, drill.Linux) }
+
+// Applies tells whether a check runs on a target. A check without targets runs
+// on all that have the system of its drill.
+func (c Check) Applies(t Target, d *drill.Drill) bool {
+	if len(c.Targets) > 0 {
+		return slices.Contains(c.Targets, t.Name)
+	}
+	return t.OS() == d.System()
 }
 
 // Check expects one rule to notice one drill.
@@ -183,6 +198,9 @@ func parseSuite(b []byte, draft bool) (*Suite, error) {
 		}
 		if len(t.Agent) > 0 && t.HostLog != "" {
 			bad("target %q: give --host-log to the agent command instead of host_log", t.Name)
+		}
+		if t.OS() != drill.Linux && t.OS() != drill.Windows {
+			bad("target %q: the system must be linux or windows", t.Name)
 		}
 		for _, x := range t.Sensors {
 			if !targetName.MatchString(x) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/activity"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/history"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 )
@@ -39,11 +40,11 @@ func activities(s *scope.Scope) []activityJSON {
 // watches lists the earlier looks for blind spots, newest first.
 func (a *app) watches() ([]runJSON, error) {
 	out := []runJSON{}
-	found, err := names(a.store.watches())
+	found, err := a.store.history().Looks()
 	for _, n := range found[:min(len(found), maxRuns)] {
 		key := "blind-spots/" + n
 		if _, ok := a.summaries[key]; !ok {
-			if rep, err := a.store.readWatch(n); err != nil {
+			if rep, err := a.store.history().ReadLook(n); err != nil {
 				a.summaries[key] = "This result cannot be read"
 			} else {
 				good := 0
@@ -55,8 +56,7 @@ func (a *app) watches() ([]runJSON, error) {
 				a.summaries[key] = fmt.Sprintf("%d of %d computers are watched", good, len(rep.Machines))
 			}
 		}
-		t, _ := time.Parse("20060102T150405Z", n[:16])
-		out = append(out, runJSON{n, t.Format(time.RFC3339), a.summaries[key]})
+		out = append(out, runJSON{n, history.Time(n).Format(time.RFC3339), a.summaries[key]})
 	}
 	return out, err
 }
@@ -101,13 +101,13 @@ func (a *app) startWatch(_ context.Context, in watchIn) (any, error) {
 	a.work.Go(func() {
 		defer cancel()
 		rep, err := r.Watch(ctx)
-		a.finish(err, func() error { return a.store.saveWatch(rep) })
+		a.finish(err, func() error { _, err := a.store.history().SaveLook(rep); return err })
 	})
 	return nothing{}, nil
 }
 
 func (a *app) watched(w http.ResponseWriter, r *http.Request) {
-	rep, err := a.store.readWatch(r.PathValue("name"))
+	rep, err := a.store.history().ReadLook(r.PathValue("name"))
 	if err != nil {
 		refuse(w, http.StatusNotFound, err.Error())
 		return

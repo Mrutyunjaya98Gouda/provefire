@@ -154,15 +154,35 @@ func (r *Runner) approval() string {
 }
 
 // CheckDrills reports the first drill of the suite that is missing or not
-// approved.
+// approved, or does not fit the system of a target.
 func (r *Runner) CheckDrills() error {
+	used := map[string]bool{}
 	for _, c := range r.Suite.Checks {
 		i := slices.IndexFunc(r.Drills, func(d *drill.Drill) bool { return d.ID == c.Drill })
 		if i < 0 {
 			return fmt.Errorf("there is no drill %q", c.Drill)
 		}
-		if err := r.Scope.AllowDrill(r.Drills[i]); err != nil {
+		d := r.Drills[i]
+		if err := r.Scope.AllowDrill(d); err != nil {
 			return err
+		}
+		fits := false
+		for _, t := range r.Suite.Targets {
+			if !c.Applies(t, d) {
+				continue
+			}
+			if t.OS() != d.System() {
+				return fmt.Errorf("the drill %q is for %s, but the target %q has %s", d.ID, d.System(), t.Name, t.OS())
+			}
+			used[t.Name], fits = true, true
+		}
+		if !fits {
+			return fmt.Errorf("the drill %q is for %s, and no target has that system", d.ID, d.System())
+		}
+	}
+	for _, t := range r.Suite.Targets {
+		if !used[t.Name] {
+			return fmt.Errorf("no check is for the target %q, so it would not be tested", t.Name)
 		}
 	}
 	return nil
@@ -177,7 +197,7 @@ func (r *Runner) Reach(ctx context.Context, t Target) error {
 		return err
 	}
 	defer s.close()
-	return r.admit(s)
+	return r.admit(t, s)
 }
 
 // Probe asks an agent which machine it is on and which sensors run there, and
@@ -213,7 +233,10 @@ func (r *Runner) command(t Target, custom bool) []string {
 }
 
 // admit checks that a machine may be tested and is clean.
-func (r *Runner) admit(s *session) error {
+func (r *Runner) admit(t Target, s *session) error {
+	if (s.hello.OS == drill.Windows) != (t.OS() == drill.Windows) {
+		return fmt.Errorf("the suite says that this machine has %s, but it has %s", t.OS(), s.hello.OS)
+	}
 	if err := r.Scope.AllowHost(s.hello.Hostname, s.hello.MachineID, time.Now()); err != nil {
 		return err
 	}
@@ -235,10 +258,10 @@ func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Dr
 	h := Host{Target: t.Name}
 	var as []*attempt
 	for _, c := range r.Suite.Checks {
-		if len(c.Targets) > 0 && !slices.Contains(c.Targets, t.Name) {
+		d := byID[c.Drill]
+		if !c.Applies(t, d) {
 			continue
 		}
-		d := byID[c.Drill]
 		for i, v := range slices.Concat(d.Attack, d.Lookalike) {
 			as = append(as, &attempt{token: newToken(), source: d, Result: Result{
 				Target: t.Name, Drill: d.ID, Name: d.Name, Techniques: d.Techniques, Variant: v.ID,
@@ -265,7 +288,7 @@ func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Dr
 	if s.ahead.Abs() > time.Second {
 		h.ClockAhead = s.ahead.Round(time.Second).String()
 	}
-	if err := r.admit(s); err != nil {
+	if err := r.admit(t, s); err != nil {
 		return fail(s, err)
 	}
 	for i, a := range as {

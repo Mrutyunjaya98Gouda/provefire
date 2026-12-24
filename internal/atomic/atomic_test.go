@@ -3,6 +3,7 @@ package atomic
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -59,9 +60,33 @@ func TestConvert(t *testing.T) {
 	}
 }
 
+// What the library starts with cmd.exe becomes one line, and Windows is named in
+// the drill, so that no agent on Linux takes it.
+func TestConvertForWindows(t *testing.T) {
+	text := strings.NewReplacer("[linux]", "[windows]", "echo #{word}\n", "echo #{word}\n      ver\n").Replace(example)
+	for name, want := range map[string][]string{
+		"command_prompt": {"cmd.exe", "/c", "echo hello & ver"},
+		"powershell":     {"powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "echo hello\nver\n"},
+	} {
+		ts, err := Find(library(t, strings.Replace(text, "name: sh", "name: "+name, 1)), []string{guid})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := ts[0].Drill()
+		if err != nil {
+			t.Fatal(err)
+		}
+		d, err := drill.Parse(b)
+		if err != nil || d.System() != drill.Windows || !slices.Equal(d.Attack[0].Run, want) {
+			t.Errorf("%s: %+v, %v", name, d, err)
+		}
+	}
+}
+
 func TestRefuse(t *testing.T) {
 	for _, c := range [][3]string{
-		{"[linux]", "[windows]", "not for Linux"},
+		{"[linux]", "[macos]", "neither Linux nor Windows"},
+		{"[linux]", "[windows]", `runs with "sh"`},
 		{"name: sh", "name: powershell", "powershell"},
 		{"name: sh", "name: sh\n    elevation_required: true", "root"},
 		{"name: sh", "name: sh\n    cleanup_command: rm x", "cleanup"},

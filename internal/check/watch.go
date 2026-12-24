@@ -123,7 +123,7 @@ func (r *Runner) watchTarget(ctx context.Context, t Target) Watched {
 	if err == nil {
 		defer s.close()
 		w.Hostname = s.hello.Hostname
-		err = r.admit(s)
+		err = r.admit(t, s)
 	}
 	if err != nil {
 		w.State, w.Detail, w.Error = Unclear, "nothing was tried: "+err.Error(), err.Error()

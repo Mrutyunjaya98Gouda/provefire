@@ -1,6 +1,7 @@
 package drill
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -100,19 +101,80 @@ func FuzzParse(f *testing.F) {
 	})
 }
 
-// Only a curl that is told to connect to this machine may name the address where
-// clouds serve credentials.
+// Only a curl that must connect to this machine may name the address where
+// clouds serve credentials. With curl 8.5, --noproxy, --next, a second --proxy or
+// --connect-to, NO_PROXY and a .curlrc really connected to that address.
 func TestMetadataAddress(t *testing.T) {
+	const url = " http://169.254.169.254/latest/meta-data/"
+	const to, proxy = "curl -q --connect-to ::127.0.0.1:9", "curl -q --proxy http://127.0.0.1:9"
+	check := func(v Variant) error {
+		return errors.Join((&Drill{Risk: "read-only"}).checkVariant("attack", v, map[string]bool{})...)
+	}
 	for run, ok := range map[string]bool{
-		"curl --connect-to ::127.0.0.1:9 http://169.254.169.254/": true,
-		"curl --proxy http://127.0.0.1:9 http://169.254.169.254/": true,
-		"curl http://169.254.169.254/":                            false,
-		"wget --proxy http://127.0.0.1:9 http://169.254.169.254/": false,
-		"curl --proxy http://127.0.0.1:9 http://10.0.0.1/":        false,
+		to + url:    true,
+		proxy + url: true,
+		"/usr/bin/curl -q -sS --max-time 2 -H X-aws-ec2-metadata-token:x -X PUT --proxy http://127.0.0.1:9" + url: true,
+		proxy + url + " http://127.0.0.1/": true,
+
+		"curl" + url:                                      false,
+		"curl -q" + url:                                   false,
+		"wget --proxy http://127.0.0.1:9" + url:           false,
+		"curl --proxy http://127.0.0.1:9" + url:           false, // a .curlrc can undo it
+		"curl --proxy http://127.0.0.1:9 -q" + url:        false, // curl wants it first
+		"{work}/curl -q --proxy http://127.0.0.1:9" + url: false, // any program
+		proxy + " --noproxy *" + url:                      false,
+		proxy + " --noproxy=*" + url:                      false,
+		proxy + " --proxy http://127.0.0.2:3128" + url:    false,
+		proxy + " -x 127.0.0.2:3128" + url:                false,
+		proxy + " --preproxy socks5://127.0.0.2:1" + url:  false,
+		to + " http://127.0.0.1/ --next" + url:            false,
+		to + " http://127.0.0.1/ -:" + url:                false,
+		"curl -q --connect-to 169.254.169.254:80:169.254.169.254:80 --connect-to ::127.0.0.1:9" + url: false,
+		to + " --resolve a:80:169.254.169.254" + url:                                                  false,
+		to + " -K {work}/more" + url:                                                                  false,
+		to + " --config {work}/more" + url:                                                            false,
+		to + " --interface eth0" + url:                                                                false,
+		to + " --max-time --next" + url:                                                               false,
+		to + " -sx" + url:                                                                             false,
+		"curl -q -H --proxy http://127.0.0.1:9" + url:                                                 false, // the option is only a header here
+		proxy + " http://10.0.0.1/":                                                                   false,
 	} {
-		d := Drill{Risk: "read-only"}
-		if errs := d.checkVariant("attack", Variant{ID: "a", Run: strings.Fields(run)}, map[string]bool{}); (len(errs) == 0) != ok {
-			t.Errorf("%s: %v", run, errs)
+		if err := check(Variant{ID: "a", Run: strings.Fields(run)}); (err == nil) != ok {
+			t.Errorf("%s: %v", run, err)
+		}
+	}
+	run := strings.Fields(proxy + url)
+	for _, e := range []string{"NO_PROXY=*", "no_proxy=169.254.169.254", "ALL_PROXY=http://127.0.0.2:1", "PATH={work}", "LD_PRELOAD={work}/x"} {
+		if check(Variant{ID: "a", Run: run, Env: []string{e}}) == nil {
+			t.Errorf("%s was accepted", e)
+		}
+	}
+	if check(Variant{ID: "a", Run: run, Prepare: [][]string{{"write", "{work}/x", "http://169.254.169.254/"}}}) == nil {
+		t.Error("a file with the address was accepted")
+	}
+}
+
+// A name or an address that only looks like this machine.
+func TestLoopbackOnly(t *testing.T) {
+	for url, ok := range map[string]bool{
+		"http://127.0.0.1/":                 true,
+		"http://127.0.0.1:9/x?y=a@b":        true,
+		"http://127.8.9.1":                  true,
+		"https://localhost:8443/":           true,
+		"http://user:word@127.0.0.1/":       true,
+		"http://127.0.0.1.example.com/":     false,
+		"http://127.example.com/":           false,
+		"http://127.0.0.1@example.com/":     false,
+		"http://127.0.0.1:80@example.com/":  false,
+		"http://localhost:x@example.com:9/": false,
+		"http://localhost.example.com/":     false,
+		"http://127.0.0.1#@example.com/":    true, // the rest is a fragment
+		"/dev/tcp/127.0.0.1/80":             true,
+		"/dev/tcp/127.example.com/80":       false,
+	} {
+		errs := (&Drill{Risk: "read-only"}).checkVariant("attack", Variant{ID: "a", Run: []string{"echo", url}}, map[string]bool{})
+		if (len(errs) == 0) != ok {
+			t.Errorf("%s: %v", url, errs)
 		}
 	}
 }

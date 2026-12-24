@@ -17,6 +17,7 @@ import (
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/atomic"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/history"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
@@ -27,7 +28,7 @@ type app struct {
 	quit   func()
 	o      Options
 	store  store
-	source string // where the basic tests are fetched from
+	source string // where the known tests are fetched from
 	now    func() time.Time
 	poll   time.Duration
 
@@ -36,6 +37,7 @@ type app struct {
 	secret    held
 	ruleNames map[string]string
 	summaries map[string]string
+	reports   map[string]*check.Report // finished runs never change
 	run       *run
 	lastError string
 	work      sync.WaitGroup
@@ -58,7 +60,7 @@ type run struct {
 
 func newApp(ctx context.Context, quit func(), o Options) *app {
 	return &app{ctx: ctx, quit: quit, o: o, store: store{o.Suite}, source: atomic.Source, now: time.Now, poll: 5 * time.Second,
-		ruleNames: map[string]string{}, summaries: map[string]string{}}
+		ruleNames: map[string]string{}, summaries: map[string]string{}, reports: map[string]*check.Report{}}
 }
 
 // wait returns when a check has cleaned up.
@@ -74,6 +76,8 @@ func (a *app) routes() http.Handler {
 	m.Handle("GET /api/run", answer(a.progress))
 	m.HandleFunc("GET /api/runs/{name}", a.result)
 	m.HandleFunc("GET /api/blind-spots/{name}", a.watched)
+	m.Handle("GET /api/history", answer(a.past))
+	m.Handle("GET /api/coverage", answer(a.coverage))
 	m.Handle("POST /api/blind-spots", answer(a.startWatch))
 	m.Handle("POST /api/run", answer(a.start))
 	m.Handle("POST /api/stop", answer(a.stop))
@@ -104,7 +108,7 @@ type stateJSON struct {
 	Local       bool           `json:"local"`
 	Plan        string         `json:"plan"`
 	WaitSeconds float64        `json:"wait_seconds"`
-	PackMissing int            `json:"pack_missing"`
+	Packs       []packJSON     `json:"packs"`
 	System      systemJSON     `json:"system"`
 	Machines    []machineJSON  `json:"machines"`
 	Permission  permissionJSON `json:"permission"`
@@ -124,7 +128,20 @@ type systemJSON struct {
 }
 
 type machineJSON struct {
-	Name string `json:"name"`
+	Name   string `json:"name"`
+	System string `json:"system"`
+}
+
+// packJSON is a group of known tests that can be fetched.
+type packJSON struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	About   string `json:"about"`
+	System  string `json:"system"`
+	Tried   bool   `json:"tried"`
+	Total   int    `json:"total"`
+	Missing int    `json:"missing"`
+	Fits    bool   `json:"fits"` // a computer in the setup has this system
 }
 
 type hostJSON struct {
@@ -157,6 +174,7 @@ type testJSON struct {
 	Rule       string   `json:"rule"`
 	RuleName   string   `json:"rule_name"`
 	Techniques []string `json:"techniques"`
+	System     string   `json:"system"`
 	Machines   []string `json:"machines"` // where it would run
 }
 
@@ -171,7 +189,7 @@ const maxRuns = 30
 func (a *app) state(context.Context, nothing) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	st := stateJSON{Version: a.o.Version, Folder: a.store.dir(), Local: a.o.Local, Machines: []machineJSON{}, Tests: []testJSON{}, Runs: []runJSON{}, Watches: []runJSON{}, Activities: []activityJSON{}}
+	st := stateJSON{Version: a.o.Version, Folder: a.store.dir(), Local: a.o.Local, Machines: []machineJSON{}, Packs: []packJSON{}, Tests: []testJSON{}, Runs: []runJSON{}, Watches: []runJSON{}, Activities: []activityJSON{}}
 	f, err := a.store.load()
 	if errors.Is(err, errNoSetup) {
 		return st, nil
@@ -183,20 +201,24 @@ func (a *app) state(context.Context, nothing) (any, error) {
 	st.Ready, st.Plan, st.WaitSeconds = true, f.plan, time.Duration(f.suite.Wait).Seconds()
 	st.System = a.system(f.suite)
 	for _, t := range f.suite.Targets {
-		st.Machines = append(st.Machines, machineJSON{t.Name})
+		st.Machines = append(st.Machines, machineJSON{t.Name, t.OS()})
 	}
 	st.Permission = a.permission(f.scope)
 	for _, d := range f.drills {
 		st.Tests = append(st.Tests, a.test(f, d))
 	}
 	slices.SortStableFunc(st.Tests, func(x, y testJSON) int { return strings.Compare(x.Title, y.Title) })
-	for _, b := range atomic.BasicTests {
-		if !slices.ContainsFunc(f.drills, func(d *drill.Drill) bool { return d.Digest == b.SHA256 }) {
-			st.PackMissing++
+	for _, p := range atomic.Packs {
+		x := packJSON{ID: p.ID, Title: p.Title, About: p.About, System: p.System, Tried: p.Tried, Total: len(p.Tests), Fits: slices.Contains(history.Systems(f.suite), p.System)}
+		for _, b := range p.Tests {
+			if !f.has(b.SHA256) {
+				x.Missing++
+			}
 		}
+		st.Packs = append(st.Packs, x)
 	}
 	st.Setup = readSetup(f)
-	found, err := names(a.store.results())
+	found, err := a.store.history().Names()
 	if err != nil {
 		st.Problem = err.Error()
 		return st, nil
@@ -205,7 +227,7 @@ func (a *app) state(context.Context, nothing) (any, error) {
 		if _, ok := a.summaries[n]; !ok {
 			// A result that cannot be read stays in the list. Without it, an older
 			// one would look like the newest.
-			if rep, err := a.store.read(n); err != nil {
+			if rep, err := a.report(n); err != nil {
 				a.summaries[n] = "This result cannot be read"
 			} else {
 				c := report.Counts(rep)
@@ -217,8 +239,7 @@ func (a *app) state(context.Context, nothing) (any, error) {
 				}
 			}
 		}
-		t, _ := time.Parse("20060102T150405Z", n[:16])
-		st.Runs = append(st.Runs, runJSON{n, t.Format(time.RFC3339), a.summaries[n]})
+		st.Runs = append(st.Runs, runJSON{n, history.Time(n).Format(time.RFC3339), a.summaries[n]})
 	}
 	st.Activities = activities(f.scope)
 	if st.Watches, err = a.watches(); err != nil {
@@ -294,7 +315,7 @@ func (a *app) permission(s *scope.Scope) permissionJSON {
 }
 
 func (a *app) test(f *files, d *drill.Drill) testJSON {
-	t := testJSON{ID: d.ID, Title: clean(d.Name), About: clean(d.Why), Risk: d.Risk, Safe: clean(d.Safe), Why: clean(d.Why), SHA256: d.Digest, Techniques: d.Techniques, Extra: []string{}, Machines: []string{}}
+	t := testJSON{ID: d.ID, Title: clean(d.Name), About: clean(d.Why), Risk: d.Risk, Safe: clean(d.Safe), Why: clean(d.Why), SHA256: d.Digest, Techniques: d.Techniques, System: d.System(), Extra: []string{}, Machines: []string{}}
 	if title, about, ok := atomic.Describe(d); ok {
 		t.Title, t.About = title, about
 	}
@@ -307,7 +328,7 @@ func (a *app) test(f *files, d *drill.Drill) testJSON {
 		}
 		rules, names = append(rules, clean(c.Rule)), append(names, cmp.Or(a.ruleNames[c.Rule], clean(c.Rule)))
 		for _, m := range f.suite.Targets {
-			if (len(c.Targets) == 0 || slices.Contains(c.Targets, m.Name)) && !slices.Contains(t.Machines, m.Name) {
+			if c.Applies(m, d) && !slices.Contains(t.Machines, m.Name) {
 				t.Machines = append(t.Machines, m.Name)
 			}
 		}
@@ -494,16 +515,24 @@ func (a *app) rules(ctx context.Context, in rulesIn) (any, error) {
 	return map[string]any{"rules": append([]siem.Listed{}, list...)}, nil
 }
 
-// pack fetches the basic tests that are not there yet. It approves none.
-func (a *app) pack(ctx context.Context, _ nothing) (any, error) {
+type packIn struct {
+	Pack string `json:"pack"`
+}
+
+// pack fetches the tests of one group that are not there yet. It approves none.
+func (a *app) pack(ctx context.Context, in packIn) (any, error) {
+	p, ok := atomic.FindPack(in.Pack)
+	if !ok {
+		return nil, errors.New("there is no such group of tests")
+	}
 	added := 0
 	_, err := a.change(func(f *files) error {
 		folder := a.store.drills()
 		if err := os.MkdirAll(folder, 0o700); err != nil {
 			return err
 		}
-		for _, b := range atomic.BasicTests {
-			if slices.ContainsFunc(f.drills, func(d *drill.Drill) bool { return d.Digest == b.SHA256 }) {
+		for _, b := range p.Tests {
+			if f.has(b.SHA256) {
 				continue
 			}
 			id, data, err := b.Fetch(ctx, a.source)
@@ -589,8 +618,7 @@ func (a *app) start(_ context.Context, in startIn) (any, error) {
 		now.total += 3
 		used := false
 		for _, c := range su.Checks {
-			if len(c.Targets) == 0 || slices.Contains(c.Targets, t.Name) {
-				d, _ := f.drill(c.Drill)
+			if d, _ := f.drill(c.Drill); c.Applies(t, d) {
 				now.total += len(d.Attack) + len(d.Lookalike)
 				used = true
 			}
@@ -613,7 +641,7 @@ func (a *app) start(_ context.Context, in startIn) (any, error) {
 			a.finish(err, nil)
 			return
 		}
-		a.finish(err, func() error { return a.store.save(rep) })
+		a.finish(err, func() error { _, err := a.store.history().Save(rep); return err })
 	})
 	return nothing{}, nil
 }
@@ -703,7 +731,7 @@ func (a *app) progress(context.Context, nothing) (any, error) {
 }
 
 func (a *app) result(w http.ResponseWriter, r *http.Request) {
-	rep, err := a.store.read(r.PathValue("name"))
+	rep, err := a.store.history().Read(r.PathValue("name"))
 	if err != nil {
 		refuse(w, http.StatusNotFound, err.Error())
 		return
