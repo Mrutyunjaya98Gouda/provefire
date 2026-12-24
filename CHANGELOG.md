@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A drill that names the address where clouds serve credentials must be `curl -q` with a detour to this computer and a few simple options. Before, other options, the environment or a `.curlrc` could undo the detour
+- Addresses such as `http://127.0.0.1@example.com/` and `http://127.example.com/` no longer count as this computer
+
 ## 0.3.0
 
 - `provefire blind-spots`, and "Blind spots" in the browser: tries harmless everyday activity and says whether the sensors see it, leave a kind out, send nothing, or do not run. What cannot be found out is unknown
