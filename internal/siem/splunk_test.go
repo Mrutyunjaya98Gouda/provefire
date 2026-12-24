@@ -175,6 +175,21 @@ func TestSplunkTroubleIsNotSilence(t *testing.T) {
 	}
 }
 
+// A connection is known only by the command line, which is one long number.
+func TestSplunkFindsATokenInHex(t *testing.T) {
+	d, s := newSplunkd(t)
+	line := "type=PROCTITLE msg=audit(1798137049.124:500): proctitle=2F746D7000" + strings.ToUpper(fmt.Sprintf("%x", tok))
+	d.rows = func(q string) []map[string]any {
+		if strings.Contains(q, fmt.Sprintf("(proctitle *%x*)", tok)) || strings.Contains(q, `"1798137049.124:500"`) {
+			return []map[string]any{{"_raw": line}}
+		}
+		return nil
+	}
+	if ev, err := s.Events(t.Context(), []string{tok}); err != nil || len(ev[tok]) != 1 {
+		t.Errorf("%v %v", ev, err)
+	}
+}
+
 func TestSplunkNoisyTokenHidesNoOther(t *testing.T) {
 	d, s := newSplunkd(t)
 	const noisy = "pfeeeeeeeeeeeeeeee"

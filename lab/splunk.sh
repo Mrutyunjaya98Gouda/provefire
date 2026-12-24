@@ -26,7 +26,7 @@ auditctl -D >/dev/null
 auditctl -a always,exit -F arch=b64 -S execve -F exe=/usr/bin/touch -k audit-wazuh-c >/dev/null
 chmod 755 /var/log/audit; chmod 644 /var/log/audit/audit.log
 base=https://127.0.0.1:8089/servicesNS/nobody/search
-api "$base/data/inputs/monitor" -d name=/host-audit/audit.log -d index=main -d sourcetype=linux_audit >/dev/null
+api "$base/data/inputs/monitor" -d name=/host-audit/audit.log -d index=main -d sourcetype=linux_audit -d host="$(hostname)" >/dev/null
 for _ in $(seq 60); do
   touch /tmp/pf-lab-ready
   if api "$base/search/v2/jobs/export" --data-urlencode 'search=search index=main "pf-lab-ready" | head 1' -d output_mode=json | grep -q pf-lab-ready; then

@@ -241,15 +241,22 @@ const (
 func (s *Splunk) eventsOf(ctx context.Context, tokens []string) (out map[string][]Event, full bool, err error) {
 	from := time.Now().Add(-oldest)
 	to := time.Now().Add(oldest) // a clock that is ahead must not hide events
-	find := func(terms []string, limit int) ([]map[string]any, error) {
+	find := func(terms, more []string, limit int) ([]map[string]any, error) {
 		phrases := make([]string, len(terms))
 		for i, t := range terms {
 			phrases[i] = quote(t)
 		}
+		phrases = append(phrases, more...)
 		return s.search(ctx, s.app, "search "+indexes(s.events)+" ("+strings.Join(phrases, " OR ")+")"+keepTimes+" | head "+itoa(limit)+" | fields *", from, to)
 	}
 	limit := perToken * len(tokens)
-	rows, err := find(tokens, limit)
+	// An event of a connection names no folder. The token is only in the command
+	// line, which Linux audit writes as one long number.
+	hexed := make([]string, len(tokens))
+	for i, t := range tokens {
+		hexed[i] = fmt.Sprintf("(proctitle *%x*)", t)
+	}
+	rows, err := find(tokens, hexed, limit)
 	if err != nil || len(rows) == 0 {
 		return nil, false, err
 	}
@@ -262,7 +269,7 @@ func (s *Splunk) eventsOf(ctx context.Context, tokens []string) (out map[string]
 	}
 	if len(ids) > 0 {
 		plain := slices.DeleteFunc(rows, func(r map[string]any) bool { return auditEvent.MatchString(rawOf(r)) })
-		if rows, err = find(ids, 40*limit); err != nil {
+		if rows, err = find(ids, nil, 40*limit); err != nil {
 			return nil, false, err
 		}
 		rows = append(rows, plain...)

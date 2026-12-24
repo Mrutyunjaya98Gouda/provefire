@@ -1,0 +1,20 @@
+# build.sh fills in the variables.
+name: provefire
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: admin
+priority: optional
+maintainer: ProveFire <https://github.com/Mrutyunjaya98Gouda/provefire/issues>
+description: |
+  Checks whether security alerts really go off
+  Runs a harmless simulated attack on a machine that you may test, waits for
+  the alert, and if none comes, names the step where it was lost.
+homepage: https://github.com/Mrutyunjaya98Gouda/provefire
+license: Apache-2.0
+suggests: [openssh-client]
+rpm: {buildhost: provefire}
+contents:
+  - {src: "${BINARY}", dst: /usr/bin/provefire, expand: true, file_info: {mode: 0755}}
+  - {src: LICENSE, dst: /usr/share/doc/provefire/copyright, file_info: {mode: 0644}}
+  - {src: README.md, dst: /usr/share/doc/provefire/README.md, file_info: {mode: 0644}}

@@ -1,0 +1,128 @@
+[
+ {
+  "situation": "search switched off",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "This search must be switched on. It fits this event.",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "search switched off",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "index=main type=EXECVE a0=touch (a1=marker OR a1=\"-c\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "search without a schedule",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "This search must be given a schedule. It fits this event.",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "search without a schedule",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "index=main type=EXECVE a0=touch (a1=marker OR a1=\"-c\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong value in the search",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "index=main type=EXECVE a0=touch (a1=something-else OR a1=\"marker\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong value in the search",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "index=main type=EXECVE a0=touch (a1=something-else OR a1=\"-c\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong program in the search",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "index=main type=EXECVE (a0=install OR a0=\"touch\") a1=marker",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong program in the search",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "index=main type=EXECVE (a0=install OR a0=\"touch\") (a1=marker OR a1=\"-c\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "two wrong values",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "index=main type=EXECVE (a0=install OR a0=\"touch\") (a1=something-else OR a1=\"marker\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "two wrong values",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "index=main type=EXECVE (a0=install OR a0=\"touch\") (a1=something-else OR a1=\"-c\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "field has another name",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "index=main type=EXECVE (program=touch OR a0=\"touch\") a1=marker",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "field has another name",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "index=main type=EXECVE (program=touch OR a0=\"touch\") (a1=marker OR a1=\"-c\")",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong value, and it counts",
+  "variant": "plain",
+  "tested": true,
+  "proposal": "index=main type=EXECVE (a0=install OR a0=\"touch\") a1=marker | stats count by host a0",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "wrong value, and it counts",
+  "variant": "reordered",
+  "tested": true,
+  "proposal": "index=main type=EXECVE (a0=install OR a0=\"touch\") (a1=marker OR a1=\"-c\") | stats count by host a0",
+  "after": [
+   "detected"
+  ]
+ }
+]

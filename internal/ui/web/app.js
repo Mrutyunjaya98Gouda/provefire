@@ -825,7 +825,7 @@ function setup(step) {
   if (draft.step === 1) {
     intro = "ProveFire asks this system whether an alarm went off. Your IT team knows these answers.";
     const elastic = draft.kind === "elastic", splunk = draft.kind === "splunk", sentinel = draft.kind === "sentinel";
-    put(form, radios("kind", "Which alarm system do you use?", [["elastic", "Elastic Security", "Version 9"], ["wazuh", "Wazuh", "Version 4"], ["splunk", "Splunk", "Enterprise or Cloud"], ["sentinel", "Microsoft Sentinel", "Never tried with a real one"]]));
+    put(form, radios("kind", "Which alarm system do you use?", [["elastic", "Elastic Security", "Version 9"], ["wazuh", "Wazuh", "Version 4"], ["splunk", "Splunk", "Enterprise 10. Cloud was not tried"], ["sentinel", "Microsoft Sentinel", "Never tried with a real one"]]));
     if (elastic) put(form, h(".two", null, input("elasticsearch", "Address of Elasticsearch", { placeholder: "https://elastic.example.com:9200" }), input("kibana", "Address of Kibana", { placeholder: "https://kibana.example.com" })),
       input("index", "Where the computers' logs are stored", { value: "logs-*,auditbeat-*", help: "The name of the index. The suggested one fits most systems." }),
       radios("login", "How does ProveFire sign in?", [["key", "With an API key", "Recommended"], ["password", "With a name and password", ""]]),

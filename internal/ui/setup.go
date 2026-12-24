@@ -183,7 +183,10 @@ func (s Setup) system(root *yaml.Node) error {
 		put("resource_group", s.ResourceGroup)
 		put("workspace", s.Workspace)
 		put("workspace_id", s.WorkspaceID)
-		tables := strings.FieldsFunc(s.Tables, func(r rune) bool { return r == ',' || r == ' ' })
+		tables := strings.FieldsFunc(s.Tables, func(r rune) bool { return r == ',' })
+		for i := range tables {
+			tables[i] = strings.TrimSpace(tables[i])
+		}
 		if err := set(n, "tables", tables); err != nil {
 			return err
 		}
@@ -529,6 +532,10 @@ func (a *app) setup(_ context.Context, in Setup) (any, error) {
 		return nil, err
 	}
 	check.Resolve(su, a.store.dir())
+	// This sends nothing. It only looks whether the settings can be right.
+	if _, err := su.Connect(func(string) string { return "x" }); err != nil {
+		return nil, plain(err)
+	}
 	scopePath := su.Scope
 	now := a.now()
 	if err := errors.Join(keep(scopePath, now), keep(a.store.suite, now)); err != nil {

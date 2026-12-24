@@ -2,12 +2,13 @@
 """Silences the sensors of the lab on purpose, one fault at a time, and counts
 how often "provefire blind-spots" gives the right answer. Needs lab/up.sh and
 root, and replaces the audit rules of this machine. Uses only the standard
-library. Usage: blindspots.py elastic|wazuh"""
-import json, os, pathlib, signal, ssl, hashlib, subprocess, sys, tempfile, threading, time
+library. Splunk needs lab/splunk.sh instead.
+Usage: blindspots.py elastic|wazuh|splunk"""
+import json, os, pathlib, signal, ssl, hashlib, subprocess, sys, tempfile, threading, time, urllib.parse
+from faults import PASSWORD, splunk_lab
 
 LAB = pathlib.Path(__file__).resolve().parent
 TOOL = LAB.parent / "provefire"
-PASSWORD = dict(l.split("=", 1) for l in (LAB / ".env").read_text().split())["ELASTIC_PASSWORD"]
 LOG = "/var/log/audit/audit.log"
 KINDS = ("program", "file", "system-file", "network")
 RULES = {  # what a careful administrator would record
@@ -228,11 +229,31 @@ def wazuh():
         sh("docker", "exec", "pf-wazuh", "sh", "-c", "/var/ossec/bin/wazuh-control restart >/dev/null 2>&1", check=False)
 
 
+def splunk():
+    t, env, api, _ = splunk_lab()
+    log = "data/inputs/monitor/" + urllib.parse.quote("/host-audit/audit.log", safe="")
+    rules(*KINDS)
+    judge("nothing broken", "watching", look(t, env, sensors=["auditd"]))
+    for k in KINDS:
+        rules(*[x for x in KINDS if x != k])
+        judge(f"settings leave out: {k}", "partly", look(t, env, sensors=["auditd"]), **{k.replace("-", "_"): "unseen"})
+    rules()
+    judge("no rules at all", "silent", look(t, env, sensors=["auditd"]), "it has no rules", **NONE)
+    rules(*KINDS)
+    try:
+        api("POST", log + "/disable")
+        time.sleep(5)
+        judge("Splunk does not read the log any more", "silent", look(t, env), BROKEN_WAY, **LOST)
+    finally:
+        api("POST", log + "/enable")
+    judge("Splunk may not be asked", "unknown", look(t, {"SPLUNK_PASSWORD": "wrong"}), **dict.fromkeys(NONE, "unknown"))
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 2 or sys.argv[1] not in ("elastic", "wazuh"):
+    if len(sys.argv) != 2 or sys.argv[1] not in ("elastic", "wazuh", "splunk"):
         raise SystemExit(__doc__)
     try:
-        {"elastic": elastic, "wazuh": wazuh}[sys.argv[1]]()
+        {"elastic": elastic, "wazuh": wazuh, "splunk": splunk}[sys.argv[1]]()
     finally:
         rules()
         sh("auditctl", *LAB_RULE.split())

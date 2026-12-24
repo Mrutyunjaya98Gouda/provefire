@@ -193,7 +193,8 @@ def wazuh():
     judge("wrong certificate", "inconclusive", run(t.replace(pin, "0" * 64), ["80792"], 5, env)["80792"])
 
 
-def splunk():
+def splunk_lab():
+    """Returns the suite, the environment, and functions for the lab's Splunk."""
     pem = ssl.get_server_certificate(("127.0.0.1", 8089))
     pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
     password = secret(".env.splunk", "SPLUNK_PASSWORD")
@@ -217,6 +218,11 @@ def splunk():
                 "alert.track": "1", "alert_type": "number of events", "alert_comparator": "greater than", "alert_threshold": "0"}
         api("POST", "saved/searches", **{**form, **{k.replace("__", "."): v for k, v in change.items()}})
 
+    return t, env, api, saved
+
+
+def splunk():
+    t, env, api, saved = splunk_lab()
     api("DELETE", "admin/macros/pf_touch", ok=(404,))
     api("POST", "admin/macros", name="pf_touch", definition="type=EXECVE a0=touch")
     touch = "index=main `pf_touch` (a1=marker OR a2=marker)"
