@@ -1,3 +1,5 @@
+//go:build linux
+
 package agent
 
 import (
@@ -10,7 +12,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -20,14 +21,8 @@ import (
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 )
 
-// TokenPattern is what a token looks like: one word without punctuation, so
-// that a search engine keeps it whole.
-var TokenPattern = regexp.MustCompile(`^pf[0-9a-f]{16}$`)
-
 const (
-	// DefaultTimeout is for variants that name none.
-	DefaultTimeout = 30 * time.Second
-	tokenEnv       = "PROVEFIRE_TOKEN"
+	tokenEnv = "PROVEFIRE_TOKEN"
 	// drillPath is the PATH of every drill, whoever started the agent.
 	drillPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )

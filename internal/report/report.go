@@ -7,9 +7,12 @@ import (
 	_ "embed"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"html/template"
 	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -323,4 +326,19 @@ func Diff(w io.Writer, before, after *check.Report) (worse bool, err error) {
 	}
 	_, err = io.WriteString(w, b.String())
 	return worse, err
+}
+
+// WriteFile replaces a file only when the new one is complete. A report names
+// weak spots, so only its owner can read it.
+func WriteFile(path string, write func(io.Writer) error) error {
+	f, err := os.CreateTemp(filepath.Dir(path), ".provefire-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	err = errors.Join(write(f), f.Sync(), f.Close())
+	if err != nil {
+		return err
+	}
+	return os.Rename(f.Name(), path)
 }

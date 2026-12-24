@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/scope"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/ui"
 )
 
 const usage = `ProveFire checks whether your security alerts really go off.
@@ -32,6 +34,7 @@ const usage = `ProveFire checks whether your security alerts really go off.
   provefire doctor SUITE               check permission, machines, SIEM and rules, run no drill
   provefire plan SUITE                 show every command, run nothing
   provefire run [options] SUITE        run the drills and check the alerts
+  provefire ui [SUITE]                 open the interface in the browser, only on this computer
   provefire diff BEFORE.json AFTER.json   compare two runs
   provefire cleanup                    finish the cleanup of a run that was cut off
   provefire agent [options]            started by "run" on the tested machine
@@ -55,6 +58,10 @@ type Env struct {
 
 // Main runs one command and returns the exit code.
 func Main(e Env) int {
+	if len(e.Args) == 0 && runtime.GOOS == "windows" {
+		// A double click on the program gives no arguments.
+		e.Args = []string{"ui"}
+	}
 	if len(e.Args) == 0 {
 		fmt.Fprint(e.Err, usage)
 		return check.ExitUsage
@@ -63,7 +70,7 @@ func Main(e Env) int {
 	defer stop()
 	commands := map[string]func(context.Context, []string) (int, error){
 		"lint": e.lint, "doctor": e.doctor, "plan": e.plan, "run": e.run, "diff": e.diff, "cleanup": e.cleanup, "agent": e.agent,
-		"import-atomic": e.importAtomic,
+		"import-atomic": e.importAtomic, "ui": e.ui,
 		"version": func(context.Context, []string) (int, error) {
 			_, err := fmt.Fprintln(e.Out, e.Version)
 			return 0, err
@@ -344,7 +351,7 @@ func (e Env) run(ctx context.Context, args []string) (int, error) {
 		return check.ExitInconclusive, err
 	}
 	for format, path := range out {
-		if err := writeFile(path, func(w io.Writer) error { return report.Formats[format](w, rep) }); err != nil {
+		if err := report.WriteFile(path, func(w io.Writer) error { return report.Formats[format](w, rep) }); err != nil {
 			return check.ExitInconclusive, err
 		}
 	}
@@ -353,21 +360,6 @@ func (e Env) run(ctx context.Context, args []string) (int, error) {
 		code = check.ExitInconclusive
 	}
 	return code, runErr
-}
-
-// writeFile replaces a file only when the new one is complete. A report names
-// weak spots, so only its owner can read it.
-func writeFile(path string, write func(io.Writer) error) error {
-	f, err := os.CreateTemp(filepath.Dir(path), ".provefire-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	err = errors.Join(write(f), f.Sync(), f.Close())
-	if err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
 }
 
 func (e Env) diff(_ context.Context, args []string) (int, error) {
@@ -432,6 +424,39 @@ func (e Env) agent(ctx context.Context, args []string) (int, error) {
 		}
 	}
 	if err := agent.Serve(ctx, e.In, e.Out, o); err != nil {
+		return check.ExitInconclusive, err
+	}
+	return 0, nil
+}
+
+func (e Env) ui(ctx context.Context, args []string) (int, error) {
+	f := e.flags("ui")
+	port := f.Int("port", 0, "use this port instead of a free one")
+	quiet := f.Bool("no-browser", false, "only print the address")
+	if err := f.Parse(args); err != nil {
+		return check.ExitUsage, nil
+	}
+	o := ui.Options{Version: e.Version, Self: []string{e.Self, "agent"}, Getenv: e.Getenv, Local: runtime.GOOS == "linux", Out: e.Out, Port: *port, Open: ui.OpenBrowser}
+	if *quiet {
+		o.Open = nil
+	}
+	switch f.NArg() {
+	case 0:
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return check.ExitUsage, err
+		}
+		o.Suite = filepath.Join(dir, "provefire", "suite.yaml")
+	case 1:
+		p, err := filepath.Abs(f.Arg(0))
+		if err != nil {
+			return check.ExitUsage, err
+		}
+		o.Suite = p
+	default:
+		return check.ExitUsage, errors.New("expected at most one suite file")
+	}
+	if err := ui.Serve(ctx, o); err != nil {
 		return check.ExitInconclusive, err
 	}
 	return 0, nil

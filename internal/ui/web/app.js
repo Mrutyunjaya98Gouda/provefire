@@ -68,7 +68,7 @@ async function api(method, path, body) {
   const type = res.headers.get("Content-Type") || "";
   if (type.startsWith("text/html")) return res.text();
   const data = await res.json();
-  if (!res.ok) throw new Error(data.error || "ProveFire could not do that.");
+  if (!res.ok) throw Object.assign(new Error(data.error || "ProveFire could not do that."), { changed: res.status === 409 });
   return data;
 }
 
@@ -79,6 +79,7 @@ function stop(title, text) {
     h(".field", null, h(".page.stack", null, h("h1", null, title), h("p.lead", null, text)))));
 }
 
+let notice = null; // [title, text], shown once on top of the next page
 let sayTimer = 0;
 function say(text) {
   const s = document.getElementById("say");
@@ -212,7 +213,12 @@ function busy(label, cls, work) {
   b.addEventListener("click", async () => {
     b.disabled = true;
     bad.hidden = true;
-    try { await work(b); } catch (e) { bad.textContent = e.message; bad.hidden = Boolean(gone); }
+    try { await work(b); } catch (e) {
+      // The page is out of date, so it is drawn again with the reason on top.
+      if (e.changed) { notice = ["Nothing was done", e.message]; await show(); return; }
+      bad.textContent = e.message;
+      bad.hidden = Boolean(gone);
+    }
     b.disabled = false;
   });
   return [b, bad];
@@ -232,7 +238,13 @@ function message(r, rep) {
 
 let S = null;          // the state that the program reported
 const reports = {};    // finished runs never change
-const report = async (name) => (reports[name] ||= await api("GET", "runs/" + encodeURIComponent(name)));
+const report = async (name) => {
+  const r = reports[name] ||= await api("GET", "runs/" + encodeURIComponent(name));
+  // An empty list can also arrive as null.
+  r.results ||= [];
+  r.hosts ||= [];
+  return r;
+};
 
 const field = (...kids) => h(".field", null, h(".page", null, ...kids));
 const body = (...kids) => h(".body.page", null, ...kids);
@@ -392,14 +404,13 @@ function running() {
     if (progress.running) return paint();
     clearInterval(ticking);
     await load();
-    if (progress.error) { say("The run ended early"); lastError = progress.error; }
+    if (progress.error) notice = ["The check ended early", cap(progress.error)];
     location.hash = "#/results";
     show();
   }, demo ? 500 : 1000);
   const end = busy("Stop and clean up", ".quiet", async () => { await api("POST", "stop", {}); });
   return ["Check is running", field(what, detail, h(".bar", null, bar), h(".row", { }, h("span"), end[0]), end[1]), body(h(".stack", null, h("h2", null, "Computers"), list, h("p.muted", null, "You can close this tab. The check goes on as long as ProveFire is open.")))];
 }
-let lastError = "";
 
 // ---- tests ----
 
@@ -435,6 +446,7 @@ function test(id) {
 
 function chooseRule(t) {
   const box = h(".stack", null), wrap = h("section.stack", null, h("h2", null, "Which alarm should go off?"), box);
+  if (S.system.kind === "files") { box.append(h("p", null, t.rule ? "Chosen: " : "None. ", h("strong", null, t.rule), " This alarm system has no list of rules, so the rule is written in the suite file.")); return wrap; }
   if (S.system.needs_secret && !S.system.has_secret) { box.append(secretForm()); return wrap; }
   const search = h("input", { id: "rules", type: "search", autocomplete: "off" }), found = h("ul.list", null), info = h("p.muted", { role: "status" });
   const look = async () => {
@@ -443,7 +455,7 @@ function chooseRule(t) {
       const { rules } = await api("POST", "rules", { test: t.id, search: search.value });
       info.textContent = search.value ? n(rules.length, "rule") + " found" : rules.length ? "These rules say that they watch for this kind of activity." : "No rule says that it watches for this. Search by name, or ask your IT team for the rule.";
       found.replaceChildren(...rules.map((r) => {
-        const b = busy(t.rule === r.ref ? "Chosen" : "Choose", t.rule === r.ref ? "" : ".quiet", async () => { await api("POST", "rule", { test: t.id, rule: r.ref, name: r.name }); await load(); say("Alarm chosen"); await show(); });
+        const b = busy(t.rule === r.ref ? "Chosen" : "Choose", t.rule === r.ref ? "" : ".quiet", async () => { await api("POST", "rule", { test: t.id, rule: r.ref }); await load(); say("Alarm chosen"); await show(); });
         return h("li.item", null, h("div", null, h("b", null, r.name || r.ref), h(".muted", null, h("code", null, r.ref)), b[1]), !r.enabled && h("span.badge.stop-it", null, "Switched off"), b[0]);
       }));
     } catch (e) { info.textContent = e.message; }
@@ -479,7 +491,11 @@ const draft = { step: 1, kind: "elastic", login: "key", machines: [] };
 const STEP_NAMES = ["Alarm system", "Computers", "Permission", "Check"];
 function input(key, label, o = {}) {
   const i = h("input", { id: "f-" + key, name: key, type: o.type || "text", value: o.type === "password" ? "" : draft[key] || o.value || "", placeholder: o.placeholder, required: !o.optional && !o.keep, autocomplete: "off", spellcheck: "false", min: o.min, max: o.max });
-  i.addEventListener("input", () => { draft[key] = i.value; });
+  i.addEventListener("input", () => {
+    draft[key] = i.value;
+    // A confirmed fingerprint belongs to one server only.
+    if (ADDRESSES.includes(key)) draft.pin = draft.pin_offer = "";
+  });
   if (o.value && !draft[key]) draft[key] = o.value;
   return h(".f", null, h("label", { for: "f-" + key }, label + (o.optional ? " (optional)" : "")), i, o.help && h("small", null, o.help));
 }
@@ -490,6 +506,9 @@ function radios(key, label, options) {
     return h("label", null, i, h("span", null, h("b", null, a), h("br"), h("span.muted", null, b)));
   })));
 }
+const FIELDS = ["kind", "elasticsearch", "kibana", "index", "space", "login", "user", "api", "alerts_ssh", "ca_file", "pin", "owner", "approved_by", "until"];
+const settings = (more) => ({ ...Object.fromEntries(FIELDS.map((k) => [k, draft[k] || ""])), ...more });
+const ADDRESSES = ["elasticsearch", "kibana", "api", "ca_file"];
 const iso = (d) => [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 const later = (days) => { const d = new Date(); d.setDate(d.getDate() + days); return iso(d); };
 
@@ -523,11 +542,13 @@ function setup(step) {
     else put(form, input("api", "Address of the Wazuh server", { placeholder: "https://wazuh.example.com:55000" }), input("user", "User name"),
       input("alerts_ssh", "Where to read the alarm file", { placeholder: "provefire@wazuh.example.com", optional: true, help: "The SSH address of the Wazuh server. Leave it empty if ProveFire runs on the Wazuh server itself." }));
     put(form, input("secret", elastic && draft.login === "key" ? "API key" : "Password", { type: "password", help: "ProveFire forgets it when it closes and never writes it to a file." + (draft.connected ? " Leave it empty to keep the one you entered before." : ""), keep: Boolean(draft.connected) }));
+    put(form, h("details", { open: Boolean(draft.ca_file || (draft.space && draft.space !== "default")) }, h("summary", null, "More settings"), h(".stack", null, elastic && input("space", "Kibana space", { optional: true, placeholder: "default" }),
+      input("ca_file", "File with your company's certificate authority", { optional: true, placeholder: "ca.pem", help: "Only if the server's certificate is not from a public authority." }))));
     if (draft.pin_offer) put(form, h(".alert.plain.stack", null, h("h3", null, "Is this really your server?"), h("p", null, "Its certificate is not from a public authority, which is normal for a company's own server. Ask your IT team whether this fingerprint is right. Your password was not sent yet."), h("code", null, draft.pin_offer),
       h("label.agree", null, h("input", { type: "checkbox", required: true }), h("span", null, "My IT team confirmed this fingerprint"))));
     put(form, submit("Test the connection", async () => {
       if (draft.pin_offer) draft.pin = draft.pin_offer;
-      const r = await api("POST", "connect", { ...draft, machines: undefined });
+      const r = await api("POST", "connect", settings({ secret: draft.secret || "" }));
       if (r.pin) { draft.pin_offer = r.pin; return show(); }
       draft.pin_offer = "";
       draft.connected = true;
@@ -538,15 +559,15 @@ function setup(step) {
   } else if (draft.step === 2) {
     intro = "Only Linux computers can be tested for now. ProveFire must be installed on each of them.";
     draft.where ||= "ssh";
-    if (draft.machines.length) put(form, h("ul.list", null, draft.machines.map((m, i) => h("li.item", null, h("div", null, h("h3", null, m.name), h("p.muted", null, m.ssh ? "Reached through SSH as " + m.ssh : "This computer")), h("span.badge.yes", null, "Answers"),
+    if (draft.machines.length) put(form, h("ul.list", null, draft.machines.map((m, i) => h("li.item", null, h("div", null, h("h3", null, m.name), h("p.muted", null, m.ssh ? "Reached through " + m.ssh : "This computer")), h("span.badge" + (m.kept ? "" : ".yes"), null, m.kept ? "Already set up" : "Answers"),
       h("button.link", { type: "button", onclick: () => { draft.machines.splice(i, 1); show(); } }, "Remove")))));
     const add = h("fieldset.stack", null, h("h2", null, draft.machines.length ? "Add another computer" : "Add a computer"), S.local && radios("where", "Where is it?", [["ssh", "Another computer", "Reached through SSH"], ["here", "This computer", ""]]));
     if (draft.where === "ssh" || !S.local) put(add, input("ssh", "SSH address", { placeholder: "provefire@files.example.com", optional: draft.machines.length > 0, help: "This computer must be able to sign in there with a key, without a password." }));
     put(add, input("log", "Its activity log", { value: "/var/log/audit/audit.log", optional: true, help: "Lets ProveFire see whether the computer noted the test. The account needs the right to read it." }));
     const go = busy("Check and add this computer", draft.machines.length ? ".quiet" : "", async () => {
       const here = S.local && draft.where === "here", r = await api("POST", "machine", { ssh: here ? "" : draft.ssh || "", log: draft.log || "" });
-      if (draft.machines.some((m) => m.hostname === r.hostname && m.id === r.id)) throw new Error(r.hostname + " is already in the list.");
-      draft.machines.push({ ...r, log: draft.log || "" });
+      if (draft.machines.some((m) => m.name === r.name)) throw new Error("A computer named " + r.name + " is already in the list.");
+      draft.machines.push(r);
       draft.ssh = "";
       say(r.name + " answers");
       show();
@@ -558,14 +579,14 @@ function setup(step) {
     intro = "Even a harmless test needs a yes from the owner. Without a valid permission, ProveFire runs nothing.";
     put(form, input("owner", "Who do these computers belong to?", { placeholder: "Your company" }), input("approved_by", "Who gives the permission?", { placeholder: "Name and role" }),
       input("until", "Last day of the permission", { type: "date", value: later(90), min: later(1), max: later(365), help: "At most one year. After that, somebody has to agree again." }),
-      h("label.agree", null, h("input", { type: "checkbox", required: true, id: "f-yes" }), h("span", null, `I have this person's permission to test ${draft.machines.map((m) => m.name).join(" and ") || "these computers"}.`)),
+      h("label.agree", null, h("input", { type: "checkbox", required: true, id: "f-yes" }), h("span", null, `I have this person's permission to test ${[...draft.machines.map((m) => m.name), ...(draft.other_hosts || [])].join(" and ") || "these computers"}.`)),
       submit("Continue", async () => { if (!draft.machines.length) return to(2); to(4); }));
   } else {
     intro = "Nothing has been saved yet.";
     put(form, h("dl.facts", null, h("dt", null, "Alarm system"), h("dd", null, draft.kind === "elastic" ? "Elastic Security, " + draft.elasticsearch : "Wazuh, " + draft.api), h("dt", null, "Computers"), h("dd", null, draft.machines.map((m) => m.name).join(", ")),
       h("dt", null, "Permission"), h("dd", null, `${draft.approved_by} for ${draft.owner}, until ${day(draft.until)}`)),
     S.ready && h(".alert.plain", null, h("p", null, "This replaces the present setup. ProveFire keeps a copy of the old files. Your approved tests stay approved.")),
-    submit("Save the setup", async () => { await api("POST", "setup", { ...draft, secret: undefined }); await load(); draft.filled = false; say("Saved"); location.hash = "#/tests"; }));
+    submit("Save the setup", async () => { await api("POST", "setup", settings({ machines: draft.machines.map(({ name, hostname, id, ssh, log, kept }) => ({ name, hostname, id, ssh, log, kept: Boolean(kept) })) })); await load(); draft.filled = false; draft.step = 1; say("Saved"); location.hash = "#/tests"; }));
   }
   put(form, bad);
   return ["Setup: " + STEP_NAMES[draft.step - 1], field(h("h1", null, ["Connect your alarm system", "Add the computers to test", "Record the permission", "Check and save"][draft.step - 1]), h("p.lead", null, intro),
@@ -585,7 +606,7 @@ async function show() {
   let got;
   clearInterval(ticking);
   try {
-    if (!S) await load();
+    await load();
     got = S.problem ? broken() : await (PAGES[page] || results)(...args);
   } catch (e) {
     if (gone) return;
@@ -594,11 +615,12 @@ async function show() {
   if (mine !== turn || gone) return;
   const [title, ...content] = got, at = page === "run" ? "results" : page === "test" ? "tests" : page || "results";
   document.title = title + " - ProveFire";
-  if (lastError && at === "results") { content.splice(1, 0, h(".page.stack", null, h("br"), h(".alert", { role: "alert" }, h("h3", null, "The run ended early"), h("p", null, lastError)))); lastError = ""; }
+  if (notice) { content.splice(1, 0, h(".page.top-gap", null, h(".alert", { role: "alert" }, h("h3", null, notice[0]), h("p", null, notice[1])))); notice = null; }
   const main = h("main", { id: "main", tabindex: "-1" }, ...content);
   const quit = busy("Close ProveFire", ".link", async () => { await api("POST", "quit", {}); stop("ProveFire is closed", "You can close this tab."); });
-  document.getElementById("app").replaceChildren(
-    demo && h(".sample", null, h(".page", null, h("strong", null, "Demo with made-up results"), h("span", null, "Larkfield Dental does not exist. Nothing here touches a real computer."), h("a", { href: "https://github.com/Mrutyunjaya98Gouda/provefire" }, "About ProveFire"))),
+  const app = document.getElementById("app");
+  app.replaceChildren();
+  put(app, demo && h(".sample", null, h(".page", null, h("strong", null, "Demo with made-up results"), h("span", null, "Larkfield Dental does not exist. Nothing here touches a real computer."), h("a", { href: "https://github.com/Mrutyunjaya98Gouda/provefire" }, "About ProveFire"))),
     h("header.top", null, h(".page", null, h("a.brand", { href: "#/results" }, h("img", { src: "icon.svg", alt: "" }), "ProveFire"),
       h("nav", { "aria-label": "Pages" }, S && S.ready ? NAV.map(([to, text]) => h("a", { href: "#/" + to, "aria-current": at === to ? "page" : null }, text)) : null))),
     main, h("footer.page", null, h(".row.muted", null, h("span", null, "ProveFire " + (S ? S.version : "")), S && S.ready && link("setup/1", "", "Setup"), !demo && h("span.push", null, quit[0]))));
@@ -608,7 +630,7 @@ async function show() {
 }
 
 function broken() {
-  const again = busy("Read the files again", "", async () => { S = null; await show(); });
+  const again = busy("Read the files again", "", show);
   return ["The settings cannot be read", field(h("h1", null, "The settings cannot be read"), h("p.lead", null, "ProveFire runs nothing until this is fixed. Somebody may have changed a file by hand.")), body(h(".stack", null, h("pre", null, S.problem), h("p", null, "The files are in ", h("code", null, S.folder)), h(".row", null, again[0])))];
 }
 

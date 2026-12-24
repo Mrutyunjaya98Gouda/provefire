@@ -324,3 +324,28 @@ func TestFiles(t *testing.T) {
 		t.Error("accepted no source")
 	}
 }
+
+func TestWazuhRuleList(t *testing.T) {
+	var asked []string
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rules" {
+			fmt.Fprint(w, `{"data":{"token":"t"}}`)
+			return
+		}
+		q := r.URL.Query()
+		asked = append(asked, q.Get("mitre")+q.Get("search"))
+		fmt.Fprint(w, `{"data":{"affected_items":[{"id":1,"level":0,"status":"enabled"},{"id":2,"level":3,"status":"disabled"},{"id":3,"level":3,"status":"enabled","description":"D"}]}}`)
+	}))
+	defer s.Close()
+	w, err := NewWazuh(WazuhConfig{API: s.URL, User: "u", PasswordEnv: "P", Alerts: Lines{File: "x"}}, env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := w.Rules(t.Context(), []string{"T1087.001"}, "")
+	if err != nil || len(l) != 2 || l[0] != (Listed{"3", "D", true}) || l[1].Enabled {
+		t.Errorf("%+v %v", l, err)
+	}
+	if _, err := w.Rules(t.Context(), nil, "a&b=c"); err != nil || strings.Join(asked, " ") != "T1087.001 T1087 a&b=c" {
+		t.Errorf("%q %v", asked, err)
+	}
+}

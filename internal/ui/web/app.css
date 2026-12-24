@@ -47,6 +47,7 @@ nav a[aria-current] { background: var(--glow); color: #17301a; font-weight: 700;
 .field p + h1 { margin-top: 6px; }
 .field a { color: var(--glow); }
 .body { padding-block: 40px 72px; }
+.top-gap { padding-top: 28px; }
 
 /* the board: one line for each alarm, from the test to the bell */
 .board { margin-top: 32px; }

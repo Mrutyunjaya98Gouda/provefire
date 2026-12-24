@@ -91,7 +91,7 @@ window.provefireDemo = async (method, path, body) => {
     case "stop": running.stopping = true; break;
     case "approve": t.state = "approved"; break;
     case "revoke": t.state = "waiting"; break;
-    case "rule": t.rule = body.rule; t.rule_name = body.name; break;
+    case "rule": t.rule = body.rule; t.rule_name = RULES.find(([ref]) => ref === body.rule)[1]; break;
     case "rules": {
       const q = (body.search || "").toLowerCase(), near = { shells: "shell-discovery", accounts: "user-discovery", passwords: "password-policy", drivers: "driver-discovery", connections: "network-discovery", name: "system-discovery", services: "service-discovery", language: "locale-discovery" }[body.test];
       return { rules: RULES.filter(([ref, name]) => (q ? name.toLowerCase().includes(q) : ref === near)).map(([ref, name]) => ({ ref, name, enabled: true })) };

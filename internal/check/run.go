@@ -80,6 +80,31 @@ type Runner struct {
 	Version string
 	Poll    time.Duration
 	Log     func(format string, a ...any)
+	// Notify, if set, hears of each stage before it begins.
+	Notify func(Progress)
+}
+
+// Stage is a part of the work on one machine.
+type Stage string
+
+const (
+	StageConnect Stage = "connect"
+	StageTest    Stage = "test"
+	StageWait    Stage = "wait"
+	StageExplain Stage = "explain"
+)
+
+// Progress says what a run is about to do.
+type Progress struct {
+	Target string
+	Stage  Stage
+	Drill  string // only for StageTest
+}
+
+func (r *Runner) notify(target string, s Stage, drill string) {
+	if r.Notify != nil {
+		r.Notify(Progress{target, s, drill})
+	}
 }
 
 type attempt struct {
@@ -151,6 +176,16 @@ func (r *Runner) Reach(ctx context.Context, t Target) error {
 	return r.admit(s)
 }
 
+// Probe asks an agent which machine it is on, and ends it again. No drill runs.
+func Probe(ctx context.Context, command []string) (agent.Hello, error) {
+	s, err := dial(ctx, command)
+	if err != nil {
+		return agent.Hello{}, err
+	}
+	defer s.close()
+	return s.hello, nil
+}
+
 // command starts the agent of a target.
 func (r *Runner) command(t Target, custom bool) []string {
 	if len(t.Agent) > 0 {
@@ -210,6 +245,7 @@ func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Dr
 		}
 		return as, nil, h
 	}
+	r.notify(t.Name, StageConnect, "")
 	s, err := dial(ctx, r.command(t, slices.ContainsFunc(as, func(a *attempt) bool { return !a.source.Builtin })))
 	if err != nil {
 		return fail(nil, err)
@@ -223,6 +259,7 @@ func (r *Runner) target(ctx context.Context, t Target, byID map[string]*drill.Dr
 	}
 	for i, a := range as {
 		r.Log("%s: %s/%s", t.Name, a.Drill, a.Variant)
+		r.notify(t.Name, StageTest, a.Drill)
 		step := &agent.Step{Token: a.token, Drill: a.Drill, Variant: a.Variant, Digest: a.source.Digest}
 		if !a.source.Builtin {
 			step.Source = a.source.Source
@@ -274,9 +311,11 @@ func (r *Runner) watch(ctx context.Context, all []*attempt, s *session) {
 			rules[a.Rule], ruleErr[a.Rule] = r.SIEM.Rule(ctx, a.Rule)
 		}
 	}
+	r.notify(as[0].Target, StageWait, "")
 	delivered, deliveryErr, alertErr := r.poll(ctx, as, rules)
 
 	r.Log("%s: explaining the results", as[0].Target)
+	r.notify(as[0].Target, StageExplain, "")
 	var tokens []string
 	for _, a := range as {
 		tokens = append(tokens, a.token)
