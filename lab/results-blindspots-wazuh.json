@@ -101,7 +101,7 @@
   "situation": "agent stopped",
   "expected": "stopped",
   "answer": "stopped",
-  "detail": "Wazuh agent: it does not run here, although the settings expect it. Contact: Wazuh lists its agent on this machine as disconnected, last heard of at 2026-12-24 15:04:38 UTC",
+  "detail": "Wazuh agent: it does not run here, although the settings expect it. the SIEM says that it has lost this machine. Contact: Wazuh lists its agent on this machine as disconnected, last heard of at 2026-12-24 15:43:37 UTC",
   "kinds": {
    "program": "lost",
    "file": "lost",
@@ -115,7 +115,7 @@
   "situation": "agent stopped, not named, no archive",
   "expected": "silent",
   "answer": "silent",
-  "detail": "none of the activity arrived, although something runs that should send it: Linux audit, Auditbeat, Filebeat. Not clear: start a program, create a file in a temporary folder, create a file in a system folder, open a network connection inside the computer. Contact: Wazuh lists its agent on this machine as disconnected, last heard of at 2026-12-24 15:04:38 UTC",
+  "detail": "none of the activity arrived, although something runs that should send it: Linux audit, Auditbeat, Filebeat. the SIEM says that it has lost this machine. Not clear: start a program, create a file in a temporary folder, create a file in a system folder, open a network connection inside the computer. Contact: Wazuh lists its agent on this machine as disconnected, last heard of at 2026-12-24 15:43:37 UTC",
   "kinds": {
    "program": "unknown",
    "file": "unknown",

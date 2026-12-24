@@ -52,7 +52,7 @@ An alert can only come if the sensor sees something. `provefire blind-spots suit
 
 | Answer | Meaning |
 |---|---|
-| watching | Everything that was tried arrived |
+| watching | Everything that was tried arrived, and nothing speaks against it: no sensor failed during the check, no records were lost |
 | partly | Some kinds of activity never arrive |
 | silent | None of it arrives. If the machine wrote it down, the way from there is broken |
 | stopped | A sensor does not run, is paused, or gets no records |
@@ -71,7 +71,7 @@ An event about the program behind an activity does not count as the activity: ea
 
 "Narrowed down" means that the broken step was listed as unchecked, but not named as the cause. It happens with Wazuh when it keeps no copy of all events. The situations include one where nothing is broken, and ones where the right answer is "inconclusive". The author of the program also chose the faults, so this shows that it works as designed, not how it does in your network. All answers: [`results-elastic.json`](lab/results-elastic.json), [`results-wazuh.json`](lab/results-wazuh.json).
 
-**Blind spots.** [`lab/blindspots.py`](lab/blindspots.py) silences the sensors of the lab in different ways: paused, ended, no rules, single kinds left out, a shipper that runs and cannot reach the SIEM, a kernel that records nothing, a Wazuh agent that reads the wrong file. In that last case Wazuh itself lists the agent as active. All 21 situations with Elastic and all 9 with Wazuh got the expected answer ([Elastic](lab/results-blindspots-elastic.json), [Wazuh](lab/results-blindspots-wazuh.json)). The same limit applies: the author of the check chose the situations. Of the sensors that ProveFire knows by name, only Linux audit, Auditbeat and the Wazuh agent were tested.
+**Blind spots.** [`lab/blindspots.py`](lab/blindspots.py) silences the sensors of the lab in different ways: paused, ended, no rules, single kinds left out, a shipper that runs and cannot reach the SIEM, a kernel that records nothing, a sensor that ends during the check, one that only reports removals, a Wazuh agent that reads the wrong file. In that last case Wazuh itself lists the agent as active. All 25 situations with Elastic and all 9 with Wazuh got the expected answer ([Elastic](lab/results-blindspots-elastic.json), [Wazuh](lab/results-blindspots-wazuh.json)). The author of the check chose 30 of the situations and a separate reviewer 4, both Claude sessions. Of the sensors that ProveFire knows by name, only Linux audit, Auditbeat and the Wazuh agent were tested.
 
 **Real tests.** 12 tests from Atomic Red Team ran on one cloud machine as the user `nobody` ([results](lab/results-atomic.json), [script](lab/atomic.py)). In the first run Elastic raised 9 of 12 alerts. ProveFire's report led to the reasons for the other three: a program that two tests need was not installed, and one lab rule expected `ss` where the test fell back to `lsof`. After installing the program and correcting the rule, 12 of 12 alerts came. The Elastic rules were written for this lab, and the Wazuh rule reports every recorded command, so this does not say how good any vendor's rules are.
 
@@ -84,19 +84,19 @@ An event about the program behind an activity does not count as the activity: ea
 For Linux on x86-64 (use `arm64` in the name for ARM):
 
 ```sh
-base=https://github.com/Mrutyunjaya98Gouda/provefire/releases/download/v0.2.0
-curl -fLO "$base/provefire-0.2.0-linux-amd64" -O "$base/SHA256SUMS"
+base=https://github.com/Mrutyunjaya98Gouda/provefire/releases/download/v0.3.0
+curl -fLO "$base/provefire-0.3.0-linux-amd64" -O "$base/SHA256SUMS"
 sha256sum -c --ignore-missing SHA256SUMS
-sudo install -m 755 provefire-0.2.0-linux-amd64 /usr/local/bin/provefire
+sudo install -m 755 provefire-0.3.0-linux-amd64 /usr/local/bin/provefire
 provefire version
 ```
 
-The person in front of the browser can also use the file for Windows (`provefire-0.2.0-windows-amd64.exe`) or for a Mac with an Apple chip (`provefire-0.2.0-darwin-arm64`). These two are not signed, so the system warns before the first start.
+The person in front of the browser can also use the file for Windows (`provefire-0.3.0-windows-amd64.exe`) or for a Mac with an Apple chip (`provefire-0.3.0-darwin-arm64`). These two are not signed, so the system warns before the first start.
 
 Each file has a provenance record: it was built by this repository's workflow, from this source. To check it, with the [GitHub CLI](https://cli.github.com):
 
 ```sh
-gh attestation verify provefire-0.2.0-linux-amd64 --repo Mrutyunjaya98Gouda/provefire
+gh attestation verify provefire-0.3.0-linux-amd64 --repo Mrutyunjaya98Gouda/provefire
 ```
 
 ## Try it
@@ -132,7 +132,7 @@ Exit codes: 0 as expected, 1 missed alerts, false alarms or blind spots, 2 wrong
 - It does not read Splunk, Microsoft Sentinel or OpenSearch. Falco and others work only as a file of JSON lines, and that was tested with a made-up file.
 - It cannot trace rules that count or combine events (threshold, EQL sequences, ES|QL). It says so instead of guessing.
 - It tests machines one after the other.
-- "Blind spots" tries four kinds of activity, not all that exist. It does not find a sensor that was changed to lie, or an attacker who controls the machine. Such a person could also change the answers of ProveFire there.
+- "Blind spots" tries four kinds of activity, not all that exist, once, and as one account. Many audit rules cover only some accounts, folders or login sessions, so "watching" does not mean that the same activity of a service or of another person is seen. It does not find a sensor that was changed to lie, or an attacker who controls the machine. Such a person could also change the answers of ProveFire there.
 - It cannot stop a drill that you wrote and approved yourself from doing harm. See [SECURITY.md](SECURITY.md).
 
 [Plan](docs/PLAN.md) · [Comparison](docs/COMPARISON.md) · [Decisions](docs/DECISIONS.md) · [Readiness](docs/READINESS.md) · Apache License 2.0

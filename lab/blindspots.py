@@ -114,8 +114,7 @@ def elastic():
         sh("docker", "restart", "pf-auditbeat")
         time.sleep(12)
     rules("program", "network")
-    for k, where in (("file", "/tmp"), ("system-file", "/etc/cron.d")):
-        sh("auditctl", *f"-a always,exit -F arch=b64 -S unlink,unlinkat -F dir={where} -k gone-{k}".split())
+    sh("auditctl", *"-a always,exit -F arch=b64 -S unlink,unlinkat -k gone".split())
     judge("only the removal of files is recorded", "partly", look(t, env, sensors=expect), file="unseen", system_file="unseen")
     rules("program", "file", "system-file")
     sh("auditctl", *"-a always,exit -F arch=b64 -S bind,listen,accept4 -k listens".split())

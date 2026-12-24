@@ -426,43 +426,45 @@ func (w *Watched) changes() (ended, doubts []string) {
 
 func lower(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
-// ExitCode sums up a report about blind spots. An accepted gap counts for its
-// kind of activity only, never for a sensor that has stopped.
+// ExitCode sums up a report about blind spots. The codes grow with how serious
+// they are.
 func (rep *WatchReport) ExitCode() int {
-	code := ExitOK
 	if len(rep.Machines) == 0 {
-		code = ExitInconclusive
+		return ExitInconclusive
 	}
+	code := ExitOK
 	for _, m := range rep.Machines {
-		open, blind := false, false
-		for _, k := range m.Kinds {
-			if k.Attempt != nil && !k.Attempt.Cleanup.OK {
-				return ExitCleanup
-			}
-			if k.KnownGap == "" {
-				open = open || k.State == KindUnknown
-				blind = blind || k.State == Unseen || k.State == Lost
-			}
-		}
-		_, _, _, doubts := m.sensors()
-		switch m.State {
-		case Watching:
-		case Partly:
-			switch {
-			case open:
-				code = ExitInconclusive
-			case blind:
-				code = max(code, ExitGaps)
-			case len(doubts) > 0:
-				code = ExitInconclusive
-			}
-		case Stopped, Silent:
-			code = max(code, ExitGaps)
-		default:
-			if open || len(doubts) > 0 || !slices.ContainsFunc(m.Kinds, func(k Kind) bool { return k.State == Seen }) {
-				code = ExitInconclusive
-			}
-		}
+		code = max(code, m.exitCode())
 	}
 	return code
+}
+
+// exitCode judges one machine. An accepted gap counts for its kind of activity
+// only, never for a sensor that has stopped or that nobody knows about.
+func (w *Watched) exitCode() int {
+	unknown, blind, seen := false, false, false
+	for _, k := range w.Kinds {
+		if k.Attempt != nil && !k.Attempt.Cleanup.OK {
+			return ExitCleanup
+		}
+		seen = seen || k.State == Seen
+		if k.KnownGap == "" {
+			unknown = unknown || k.State == KindUnknown
+			blind = blind || k.State == Unseen || k.State == Lost
+		}
+	}
+	_, _, _, doubts := w.sensors()
+	switch {
+	case w.State == Watching:
+		return ExitOK
+	case w.State == Stopped || w.State == Silent:
+		return ExitGaps
+	case unknown:
+		return ExitInconclusive
+	case w.State == Partly && blind:
+		return ExitGaps
+	case len(doubts) > 0 || w.State != Partly && !seen:
+		return ExitInconclusive
+	}
+	return ExitOK
 }

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - `provefire blind-spots`, and "Blind spots" in the browser: tries harmless everyday activity and says whether the sensors see it, leave a kind out, send nothing, or do not run. What cannot be found out is unknown
 - `sensors` in a target names the programs that must run there

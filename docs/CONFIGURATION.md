@@ -67,7 +67,7 @@ known_gaps:                        # an accepted blind spot
 - `sensors` takes known names (`auditd`, `auditbeat`, `filebeat`, `elastic-agent`, `elastic-endpoint`, `wazuh-agent`, `falco`, `osqueryd`, `sysmon`, `tetragon`, `falcon-sensor`, `mdatp`), or the name of any other program. The setup in the browser writes down what runs when you add a machine. Without `sensors`, one that is enabled in systemd and does not run is still noticed.
 - The machine's own log (`host_log`) tells "not recorded" from "recorded, but not sent". Without it, a missing network connection is unknown, because many sensors leave out connections inside a machine on purpose.
 - Wazuh needs `archives`. Without them nobody can see whether an event arrived, and the answer is unknown.
-- Only root can ask the kernel for its audit rules and lost records.
+- Only root can ask the kernel for its audit rules and lost records. If the agent may not see the programs of others (`hidepid`), the answer is never "watching".
 - If something is missing, it waits for the full `wait`. A `wait` that is shorter than the usual delay of your SIEM gives wrong blind spots.
 - An accepted gap changes only the exit code, never the answer.
 
