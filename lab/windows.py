@@ -72,8 +72,29 @@ def sysmon(folder):
     config.write_text(SYSMON)
     sh("powershell", "-NoProfile", "-Command", "Enable-WindowsOptionalFeature -Online -FeatureName Sysmon -All -NoRestart; exit 0")
     exe = pathlib.Path(os.environ["SystemRoot"], "System32", "Sysmon.exe")
-    p = sh(str(exe), "-accepteula", "-i", str(config))
-    print(p.stdout[-600:], sh("sc.exe", "query", "Sysmon", check=False).stdout, flush=True)
+    for _ in range(3):
+        p = sh(str(exe), "-accepteula", "-i", str(config))
+        print(p.stdout[-600:], sh("sc.exe", "query", "Sysmon", check=False).stdout, flush=True)
+        if connections(folder):
+            return
+        print("Sysmon runs, but records no connections. It is installed again", flush=True)
+        sh(str(exe), "-u", "force", check=False)
+        time.sleep(5)
+    raise SystemExit("Sysmon records no connections")
+
+
+def connections(folder):
+    """Tells whether Sysmon records a connection. On one of the machines of GitHub
+    it did not, and wrote everything else down."""
+    for i in range(3):
+        token = "pf" + secrets.token_hex(8)
+        work = folder / "ProveFire" / token
+        work.mkdir(parents=True)
+        subprocess.run([str(TOOL), "activity", "network"], cwd=work, env={**os.environ, "PROVEFIRE_TOKEN": token}, check=True)
+        time.sleep(10)
+        if token in sh("wevtutil", "qe", CHANNEL, "/q:*[System[(EventID=3)]]", "/rd:true", "/c:50", "/f:xml").stdout:
+            return True
+    return False
 
 
 def configure(config):
@@ -197,10 +218,15 @@ def main(folder, approved=None):
     look = suite.run("blind-spots", [("placeholder-windows", "pf-ok")])["machines"][0]
     expect("blind spots, Winlogbeat stopped", "stopped", look["state"], look["detail"])
     service("winlogbeat", "start", "RUNNING")
+    # Without programs, the new file still arrives, but has no command line.
     blind = folder / "blind.xml"
-    blind.write_text(SYSMON.replace('<ProcessCreate onmatch="exclude"/>', '<ProcessCreate onmatch="include"/>'))
+    text = SYSMON.replace('<ProcessCreate onmatch="exclude"/>', '<ProcessCreate onmatch="include"/>')
+    blind.write_text(text.replace("ProveFire</TargetFilename>", "nothing-has-this-name</TargetFilename>"))
     configure(blind)
-    one(faults, suite, "Sysmon leaves out programs", "recorded", "pf-ok")
+    one(faults, suite, "Sysmon leaves out programs and files", "recorded", "pf-ok")
+    blind.write_text(text)
+    configure(blind)
+    one(faults, suite, "Sysmon leaves out programs", "parsed", "pf-ok")
     look = suite.run("blind-spots", [("placeholder-windows", "pf-ok")])["machines"][0]
     expect("blind spots, Sysmon leaves out programs", "partly", look["state"], look["detail"])
     configure(folder / "sysmon.xml")

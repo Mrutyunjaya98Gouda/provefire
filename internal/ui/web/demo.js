@@ -102,7 +102,10 @@ const watches = [["look-2", look(new Date(Date.now() - 30e5), partly(), halted()
 
 const state = () => ({
   version: "demo", folder: "A folder on your computer", problem: "", ready: true, local: false, plan: "demo", wait_seconds: 300,
-  packs: [["A closer look at a Linux computer", "What intruders look up once they are in: versions, settings, shared folders and start scripts.", 8]].map(([title, about, total], i) => ({ id: "pack-" + i, title, about, total, system: "linux", tried: true, fits: true, missing: total })),
+  packs: [["A closer look at a Linux computer", "What intruders look up once they are in: versions, settings, shared folders and start scripts.", 8, "linux"],
+    ["Disguise and hidden traces", "How intruders scramble commands and keep them out of the history. Everything happens in the test's own folder.", 6, "linux"],
+    ["First look at a Windows computer", "The usual first steps of an intruder. They only read information.", 14, "windows"], ["PowerShell on Windows", "The same kind of look, done with PowerShell, and one disguised command.", 9, "windows"], ["Reading Windows settings", "What malicious programs read in the registry before they start.", 6, "windows"],
+  ].map(([title, about, total, system], i) => ({ id: "pack-" + i, title, about, total, system, tried: true, fits: system === "linux", missing: total })),
   system: { kind: "elastic", needs_secret: true, has_secret: true, secret_name: "API key" },
   machines: [{ name: FRONT, system: "linux" }, { name: FILES, system: "linux" }],
   permission: { owner: "Larkfield Dental", approved_by: "Mara Lindt, practice manager", from: day(-30), until: day(97), days: 97, state: "active", hosts: [{ name: FRONT, id: "x" }, { name: FILES, id: "x" }] },
