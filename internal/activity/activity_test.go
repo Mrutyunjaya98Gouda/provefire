@@ -86,3 +86,31 @@ func TestFileIsNeverReplaced(t *testing.T) {
 		t.Errorf("%v %v", left, err)
 	}
 }
+
+// The cleanup removes the file under the same name. A sensor that only reports
+// removals does not see new files.
+func TestARemovalDoesNotShowACreation(t *testing.T) {
+	for _, k := range []string{File, SystemFile} {
+		path := Trace(k, token)
+		for text, want := range map[string]bool{
+			`{"event":{"action":"deleted","created":"2026-12-24","type":["deletion"]},"file":{"path":"` + path + `"}}`: false,
+			`{"auditd":{"paths":[{"name":"` + path + `","nametype":"DELETE"}]}}`:                                       false,
+			`type=PATH msg=audit(1.2:3): item=1 name="` + path + `" inode=1 nametype=DELETE cap_fp=0`:                  false,
+			`{"syscheck":{"path":"` + path + `","event":"deleted"}}`:                                                   false,
+			`{"event":{"action":"creation","type":["creation"]},"file":{"path":"` + path + `"}}`:                       true,
+			`{"event":{"action":"opened-file"},"auditd":{"paths":[{"name":"` + path + `","nametype":"CREATE"}]}}`:      true,
+			`type=PATH msg=audit(1.2:3): item=1 name="` + path + `" inode=1 nametype=CREATE cap_fp=0`:                  true,
+			`{"syscheck":{"path":"` + path + `","event":"added"}}`:                                                     true,
+			`{"evt.type":"openat","fd.name":"` + path + `"}`:                                                           true,
+			`{"tags":["deleted"],"event":{"action":"creation"},"file":{"path":"` + path + `"}}`:                        true,
+			`{"event":{"action":"creation","type":["creation"]},"file":{"path":"/tmp/other"}}`:                         false,
+		} {
+			if got := ShownBy(k, token, text); got != want {
+				t.Errorf("%s: %v for %s", k, got, text)
+			}
+		}
+	}
+	if !ShownBy(Network, token, `{"event":{"type":["end","deleted"]},"destination":{"ip":"`+address(token).String()+`"}}`) {
+		t.Error("only files are created and removed")
+	}
+}

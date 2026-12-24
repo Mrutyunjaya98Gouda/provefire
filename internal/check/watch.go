@@ -58,6 +58,8 @@ type Watched struct {
 	After    *agent.Sensors `json:"sensors_after,omitempty"`
 	Contact  *siem.Contact  `json:"contact,omitempty"`
 	Error    string         `json:"error,omitempty"`
+
+	named bool // the settings name sensors that must run
 }
 
 // KindState is the answer for one kind of activity.
@@ -88,6 +90,14 @@ type Kind struct {
 	token string
 }
 
+// maxAnswer is how much one answer of an agent about its machine may hold.
+const maxAnswer = 1 << 20
+
+func tooLong(v any) bool {
+	b, err := json.Marshal(v)
+	return err != nil || len(b) > maxAnswer
+}
+
 func (k *Kind) set(s KindState, detail string) { k.State, k.Detail = s, detail }
 
 // Watch tries everyday activity on each machine and looks whether it arrives.
@@ -102,7 +112,7 @@ func (r *Runner) Watch(ctx context.Context) (*WatchReport, error) {
 }
 
 func (r *Runner) watchTarget(ctx context.Context, t Target) Watched {
-	w := Watched{Target: t.Name}
+	w := Watched{Target: t.Name, named: len(t.Sensors) > 0}
 	for _, k := range activity.Kinds {
 		d := activity.Drill(k)
 		w.Kinds = append(w.Kinds, Kind{Kind: k, Drill: d.ID, Name: d.Name, State: KindUnknown, Detail: "it was not tried", token: newToken()})
@@ -133,15 +143,22 @@ func (r *Runner) watchTarget(ctx context.Context, t Target) Watched {
 
 func lookAtSensors(ctx context.Context, s *session, expected []string) *agent.Sensors {
 	a, err := s.ask(ctx, 0, agent.Request{Sensors: &agent.Expected{Names: expected}})
-	if err != nil || a.Sensors == nil {
-		// The names that somebody expects stay in the list, as unknown.
-		out := &agent.Sensors{Incomplete: fmt.Sprintf("the agent did not say: %v", err)}
-		for _, e := range expected {
-			out.Sensors = append(out.Sensors, agent.Sensor{ID: e, Name: e, State: agent.SensorUnknown, Detail: out.Incomplete})
-		}
-		return out
+	out := a.Sensors
+	switch {
+	case err != nil:
+		out = &agent.Sensors{Incomplete: "the agent did not say: " + err.Error()}
+	case out == nil || out.Time.IsZero():
+		out = &agent.Sensors{Incomplete: cmp.Or(out.Why(), "the agent did not say which security programs run")}
+	case tooLong(out):
+		out = &agent.Sensors{Incomplete: "the agent sent more than a machine can have"}
 	}
-	return a.Sensors
+	// The names that somebody expects stay in the list, as unknown.
+	for _, e := range expected {
+		if !slices.ContainsFunc(out.Sensors, func(x agent.Sensor) bool { return x.ID == e }) {
+			out.Sensors = append(out.Sensors, agent.Sensor{ID: e, Name: e, State: agent.SensorUnknown, Detail: "the agent did not say whether it runs"})
+		}
+	}
+	return out
 }
 
 // try performs the kinds of activity that the scope allows.
@@ -155,22 +172,26 @@ func (r *Runner) try(ctx context.Context, s *session, w *Watched) {
 		}
 		r.Log("%s: %s", w.Target, d.Name)
 		r.notify(w.Target, StageTest, d.ID)
-		a, err := s.ask(ctx, agent.DefaultTimeout, agent.Request{Step: &agent.Step{Token: k.token, Drill: d.ID, Variant: d.Attack[0].ID, Digest: d.Digest}})
-		if err != nil || a.Result == nil {
-			k.Detail = fmt.Sprintf("the agent gave no result: %v", err)
-			if ctx.Err() != nil {
-				return
-			}
-			continue
-		}
-		k.Attempt = a.Result
-		k.Detail = "nobody has looked for it yet"
-		if a.Result.Outcome != agent.Ran {
-			k.Detail = "it could not be tried: " + string(a.Result.Outcome) + ": " + a.Result.Reason
-		}
-		if !a.Result.Cleanup.OK {
+		r.attempt(ctx, s, k)
+		if ctx.Err() != nil || k.Attempt != nil && !k.Attempt.Cleanup.OK {
 			return // do not add more to a machine that could not be cleaned
 		}
+	}
+}
+
+// attempt performs one kind of activity.
+func (r *Runner) attempt(ctx context.Context, s *session, k *Kind) {
+	d := activity.Drill(k.Kind)
+	a, err := s.ask(ctx, agent.DefaultTimeout, agent.Request{Step: &agent.Step{Token: k.token, Drill: d.ID, Variant: d.Attack[0].ID, Digest: d.Digest}})
+	switch {
+	case err != nil:
+		k.Detail = "the agent gave no result: " + err.Error()
+	case a.Result == nil || a.Result.Token != k.token || tooLong(a.Result):
+		k.Detail = "the agent gave no usable result"
+	case a.Result.Outcome != agent.Ran:
+		k.Attempt, k.Detail = a.Result, "it could not be tried: "+string(a.Result.Outcome)+": "+a.Result.Reason
+	default:
+		k.Attempt, k.Detail = a.Result, "nobody has looked for it yet"
 	}
 }
 
@@ -224,7 +245,7 @@ func (r *Runner) arrival(ctx context.Context, s *session, w *Watched) {
 }
 
 func marked(k *Kind, lines []string) bool {
-	return slices.ContainsFunc(lines, activity.Mark(k.Kind, k.token).MatchString)
+	return slices.ContainsFunc(lines, func(l string) bool { return activity.ShownBy(k.Kind, k.token, l) })
 }
 
 // awaitMarks asks the SIEM until every mark is there or the time is over. What
@@ -241,7 +262,7 @@ func (r *Runner) awaitMarks(ctx context.Context, w *Watched, tokens []string) (s
 			found := events[k.token]
 			crowded[k.token] = siem.Full(found)
 			for _, e := range found {
-				if b, bad := json.Marshal(e.Fields); bad == nil && activity.Mark(k.Kind, k.token).Match(b) {
+				if b, bad := json.Marshal(e.Fields); bad == nil && activity.ShownBy(k.Kind, k.token, string(b)) {
 					seen[k.token] = true
 				}
 			}
@@ -306,16 +327,7 @@ func (w *Watched) judge() {
 	case nothing && len(off) > 0 && !heard:
 		w.State, w.Detail = Stopped, "none of the activity arrived. "+strings.Join(off, ". ")
 	case nothing && !heard:
-		w.State = Silent
-		w.Detail = "none of the activity arrived"
-		switch {
-		case n[Lost] > 0:
-			w.Detail += ". The machine wrote it down, so the way from there to the SIEM is broken"
-		case len(runs) > 0:
-			w.Detail += ", although something runs that should send it: " + strings.Join(runs, ", ")
-		default:
-			w.Detail += ", and no known sensor was found on it"
-		}
+		w.State, w.Detail = Silent, "none of the activity arrived"+silence(n[Lost] > 0, runs)
 	case miss > 0:
 		w.State, w.Detail = Partly, "not seen: "+strings.Join(missing, ", ")
 		if n[Seen] == 0 {
@@ -323,11 +335,14 @@ func (w *Watched) judge() {
 		}
 	case n[Seen] == 0 || n[KindUnknown] > 0 || len(open) > 0:
 		w.State, w.Detail = Unclear, "it is not known whether everything is seen"
-		if len(open) > 0 {
-			w.Detail += ". " + strings.Join(open, ". ")
-		}
 	default:
 		w.State, w.Detail = Watching, "everything that was tried arrived"
+		if !w.named {
+			w.Detail += ". The settings name no sensor that must run here, so one that is gone would not be noticed"
+		}
+	}
+	if len(open) > 0 {
+		w.Detail += ". " + strings.Join(open, ". ")
 	}
 	if len(unclear) > 0 {
 		w.Detail += ". Not clear: " + strings.Join(unclear, ", ")
@@ -335,19 +350,30 @@ func (w *Watched) judge() {
 	if w.Contact != nil && w.Contact.Detail != "" && w.State != Watching {
 		w.Detail += ". Contact: " + w.Contact.Detail
 	}
-	if w.Before != nil && w.After != nil && w.After.Audit.Lost > w.Before.Audit.Lost {
-		w.Detail += fmt.Sprintf(". The kernel threw away %d records during this check, because they were not taken in time", w.After.Audit.Lost-w.Before.Audit.Lost)
-	}
 }
 
-// sensors sorts the programs by what the later look says. One that has stopped
-// since the first look is named too.
+// silence says where the way to the SIEM seems to end.
+func silence(recorded bool, runs []string) string {
+	switch {
+	case recorded:
+		return ". The machine wrote it down, so the way from there to the SIEM is broken"
+	case len(runs) > 0:
+		return ", although something runs that should send it: " + strings.Join(runs, ", ")
+	}
+	return ", and no known sensor was found on it"
+}
+
+// sensors sorts the programs by what the later look says, and compares it with
+// the first one. open is all that keeps the answer from being good.
 func (w *Watched) sensors() (bad, off, runs, open []string) {
+	if w.Contact != nil && w.Contact.Cut {
+		open = append(open, "the SIEM says that it has lost this machine")
+	}
 	if w.After == nil {
 		return
 	}
-	if w.After.Time.IsZero() {
-		open = append(open, "the security programs could not be listed: "+w.After.Incomplete)
+	if w.After.Time.IsZero() || w.After.Incomplete != "" {
+		open = append(open, "the security programs could not be listed completely: "+w.After.Incomplete)
 	}
 	for _, s := range w.After.Sensors {
 		text := s.Name + ": " + s.Detail
@@ -367,13 +393,33 @@ func (w *Watched) sensors() (bad, off, runs, open []string) {
 			open = append(open, text)
 		}
 	}
-	if w.Before != nil && w.After.Incomplete == "" {
-		for _, s := range w.Before.Sensors {
-			gone := !slices.ContainsFunc(w.After.Sensors, func(x agent.Sensor) bool { return x.ID == s.ID })
-			if gone && s.State == agent.SensorRunning {
-				bad = append(bad, s.Name+": it ended during this check")
-			}
+	if w.Before != nil {
+		ended, doubts := w.changes()
+		bad, open = append(bad, ended...), append(open, doubts...)
+	}
+	return
+}
+
+// changes says what happened between the two looks. What arrived shows only that
+// a sensor worked at some moment.
+func (w *Watched) changes() (ended, doubts []string) {
+	if w.Before.Time.IsZero() {
+		doubts = append(doubts, "it is not known which security programs ran at the start")
+	}
+	for _, s := range w.Before.Sensors {
+		var now agent.SensorState // empty: it is not in the list any more
+		if i := slices.IndexFunc(w.After.Sensors, func(x agent.Sensor) bool { return x.ID == s.ID }); i >= 0 {
+			now = w.After.Sensors[i].State
 		}
+		switch {
+		case s.State == agent.SensorRunning && (now == agent.SensorOff || now == "" && w.After.Incomplete == ""):
+			ended = append(ended, s.Name+": it ended during this check")
+		case (s.State == agent.SensorStopped || s.State == agent.SensorPaused) && now == agent.SensorRunning:
+			doubts = append(doubts, s.Name+": it did not work at the start of this check: "+s.Detail)
+		}
+	}
+	if lost := w.After.Audit.Lost; lost > w.Before.Audit.Lost {
+		doubts = append(doubts, fmt.Sprintf("the kernel threw away %d records during this check, because they were not taken in time", lost-w.Before.Audit.Lost))
 	}
 	return
 }
@@ -398,6 +444,7 @@ func (rep *WatchReport) ExitCode() int {
 				blind = blind || k.State == Unseen || k.State == Lost
 			}
 		}
+		_, _, _, doubts := m.sensors()
 		switch m.State {
 		case Watching:
 		case Partly:
@@ -406,12 +453,13 @@ func (rep *WatchReport) ExitCode() int {
 				code = ExitInconclusive
 			case blind:
 				code = max(code, ExitGaps)
+			case len(doubts) > 0:
+				code = ExitInconclusive
 			}
 		case Stopped, Silent:
 			code = max(code, ExitGaps)
 		default:
-			_, _, _, sensors := m.sensors()
-			if open || len(sensors) > 0 || !slices.ContainsFunc(m.Kinds, func(k Kind) bool { return k.State == Seen }) {
+			if open || len(doubts) > 0 || !slices.ContainsFunc(m.Kinds, func(k Kind) bool { return k.State == Seen }) {
 				code = ExitInconclusive
 			}
 		}

@@ -52,7 +52,7 @@ const runs = [["run-4", report(new Date(Date.now() - 36e5), today())], ["run-3",
 let running = null, count = 4;
 
 const ACTS = [["program", "Start a program", 'Starts "true", which does nothing.'], ["file", "Create a file in a temporary folder", "Writes one empty file into its own folder, which is removed afterwards."],
-  ["system-file", "Create a file in a system folder", "Writes one empty file, which is removed at once. Cron ignores names with a dot, and the file has no content."], ["network", "Open a network connection inside the computer", "Connects to itself through the loopback address. Nothing leaves the computer and nothing is sent."]];
+  ["system-file", "Create a file in a system folder", "Writes one empty file, which is removed at once. It has no content, so cron has nothing to start."], ["network", "Open a network connection inside the computer", "Connects to itself through the loopback address. Nothing leaves the computer and nothing is sent."]];
 const NO = "the permission does not cover it";
 const seenAs = (states) => ACTS.map(([kind, name], i) => ({ kind, drill: "watch-" + kind, name, state: states[i][0], detail: states[i][1] || "it arrived" }));
 const look = (started, front, files) => ({ schema: "blind-spots/1", version: "demo", started: started.toISOString(), finished: started.toISOString(), approval: "Mara Lindt, practice manager for Larkfield Dental, until " + day(97), machines: [front, files],

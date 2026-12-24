@@ -106,6 +106,24 @@ func Mark(kind, token string) *regexp.Regexp {
 	return regexp.MustCompile(regexp.QuoteMeta(t) + "|(?i:" + hex.EncodeToString([]byte(t)) + ")")
 }
 
+// removal and creation are values that sensors use: of event.type and
+// event.action in the Elastic Common Schema, of nametype in Linux audit, and of
+// event in Wazuh's file check. A name such as "created": is not a value.
+var (
+	removal  = regexp.MustCompile(`(?i)nametype"?[=:]"?DELETE|"(?:file[-_ ])?(?:deletion|deleted?|removed)"(?:[^:]|$)`)
+	creation = regexp.MustCompile(`(?i)nametype"?[=:]"?CREATE|"(?:file[-_ ])?(?:creation|created?|added)"(?:[^:]|$)`)
+)
+
+// ShownBy reports whether an event shows the activity itself. The cleanup
+// removes the new file under the same name, so an event that only tells of a
+// removal does not show that new files are seen.
+func ShownBy(kind, token, event string) bool {
+	if !Mark(kind, token).MatchString(event) {
+		return false
+	}
+	return kind != File && kind != SystemFile || !removal.MatchString(event) || creation.MatchString(event)
+}
+
 // Main is the hidden command that performs one activity. The marks are not in
 // its arguments, because then the event of its own start would carry them.
 func Main(args []string, token string) error {
@@ -114,7 +132,7 @@ func Main(args []string, token string) error {
 	}
 	switch args[0] {
 	case Program:
-		return exec.Command("true", name(Program, token)).Run()
+		return startTrue(name(Program, token))
 	case File:
 		return create(name(File, token))
 	case SystemFile:
@@ -132,6 +150,16 @@ func Main(args []string, token string) error {
 		return c.Close()
 	}
 	return fmt.Errorf("unknown activity %q", args[0])
+}
+
+// startTrue takes the program from a fixed place, not from a PATH.
+func startTrue(arg string) error {
+	for _, p := range []string{"/usr/bin/true", "/bin/true"} {
+		if _, err := os.Stat(p); err == nil {
+			return exec.Command(p, arg).Run()
+		}
+	}
+	return errors.New("this machine has no program true")
 }
 
 func create(path string) error {

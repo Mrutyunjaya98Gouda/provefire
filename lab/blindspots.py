@@ -3,7 +3,7 @@
 how often "provefire blind-spots" gives the right answer. Needs lab/up.sh and
 root, and replaces the audit rules of this machine. Uses only the standard
 library. Usage: blindspots.py elastic|wazuh"""
-import json, os, pathlib, signal, ssl, hashlib, subprocess, sys, tempfile, time
+import json, os, pathlib, signal, ssl, hashlib, subprocess, sys, tempfile, threading, time
 
 LAB = pathlib.Path(__file__).resolve().parent
 TOOL = LAB.parent / "provefire"
@@ -16,6 +16,9 @@ RULES = {  # what a careful administrator would record
     "system-file": "-w /etc/cron.d -p wa -k watch-system-file",
     "network": "-a always,exit -F arch=b64 -S connect -k watch-network"}
 LAB_RULE = "-a always,exit -F arch=b64 -S execve -F exe=/usr/bin/touch -k audit-wazuh-c"
+CONFIG = LAB / "auditbeat.yml"
+BROKEN_WAY = "the way from there"
+NOT_BACK = "the agent of Wazuh did not come back"
 rows = []
 
 
@@ -49,15 +52,15 @@ def look(suite, env, wait=10, host_log=True, scope=None, sensors=(), prefix=()):
         return {**json.loads(pathlib.Path(tmp, "r.json").read_text())["machines"][0], "exit": done.returncode}
 
 
-def judge(fault, want, got, says="", exit=None, **kinds):
+def judge(fault, want, got, says="", code=None, **kinds):
     """want is the state of the machine. kinds are the expected states of single
     kinds, and all others must be "seen"."""
     states = {k["kind"].replace("-", "_"): k["state"] for k in got["kinds"]}
     expected = {k.replace("-", "_"): "seen" for k in KINDS} | kinds
-    exit = {"watching": 0, "unknown": 3}.get(want, 1) if exit is None else exit
-    right = got["state"] == want and says in got["detail"] and states == expected and got["exit"] == exit
+    code = {"watching": 0, "unknown": 3}.get(want, 1) if code is None else code
+    right = got["state"] == want and says in got["detail"] and states == expected and got["exit"] == code
     rows.append(dict(situation=fault, expected=want, answer=got["state"], detail=got["detail"], kinds=states, exit=got["exit"], right=right))
-    print(f"{'right' if right else 'WRONG'}  {fault}: {got['state']}. {got['detail'][:230]}" + ("" if right else f" {states} exit {got['exit']}, expected {want} {expected} {exit}"), flush=True)
+    print(f"{'right' if right else 'WRONG'}  {fault}: {got['state']}. {got['detail'][:230]}" + ("" if right else f" {states} exit {got['exit']}, expected {want} {expected} {code}"), flush=True)
 
 
 NONE = dict(program="unseen", file="unseen", system_file="unseen", network="unseen")
@@ -92,23 +95,47 @@ def elastic():
     try:
         sh("docker", "stop", "pf-auditbeat")
         judge("shipper stopped", "stopped", look(t, env, sensors=expect), "Auditbeat: it does not run", **LOST)
-        judge("shipper stopped, not named in the settings", "silent", look(t, env), "the way from there", **LOST)
+        judge("shipper stopped, not named in the settings", "silent", look(t, env), BROKEN_WAY, **LOST)
     finally:
         sh("docker", "start", "pf-auditbeat")
         time.sleep(12)
-    config = (LAB / "auditbeat.yml").read_text()
+    config = CONFIG.read_text()
     try:
-        (LAB / "auditbeat.yml").write_text(config.replace("127.0.0.1:9200", "127.0.0.1:9"))
+        CONFIG.write_text(config.replace("127.0.0.1:9200", "127.0.0.1:9"))
         sh("docker", "restart", "pf-auditbeat")
         time.sleep(4)
-        judge("shipper runs, but cannot reach the SIEM", "silent", look(t, env, sensors=expect), "the way from there", **LOST)
-        (LAB / "auditbeat.yml").write_text(config.replace("processors:\n", 'processors:\n  - drop_event.when.contains.tags: "watch-file"\n'))
+        judge("shipper runs, but cannot reach the SIEM", "silent", look(t, env, sensors=expect), BROKEN_WAY, **LOST)
+        CONFIG.write_text(config.replace("processors:\n", 'processors:\n  - drop_event.when.contains.tags: "watch-file"\n'))
         sh("docker", "restart", "pf-auditbeat")
         time.sleep(12)
         judge("shipper drops one kind on purpose", "partly", look(t, env, sensors=expect), file="lost")
     finally:
-        (LAB / "auditbeat.yml").write_text(config)
+        CONFIG.write_text(config)
         sh("docker", "restart", "pf-auditbeat")
+        time.sleep(12)
+    rules("program", "network")
+    for k, where in (("file", "/tmp"), ("system-file", "/etc/cron.d")):
+        sh("auditctl", *f"-a always,exit -F arch=b64 -S unlink,unlinkat -F dir={where} -k gone-{k}".split())
+    judge("only the removal of files is recorded", "partly", look(t, env, sensors=expect), file="unseen", system_file="unseen")
+    rules("program", "file", "system-file")
+    sh("auditctl", *"-a always,exit -F arch=b64 -S bind,listen,accept4 -k listens".split())
+    judge("only programs that wait for a connection are recorded", "partly", look(t, env, sensors=expect), network="unseen")
+    rules(*KINDS)
+    try:
+        os.kill(pid_of("auditd"), signal.SIGSTOP)
+        threading.Timer(3, os.kill, (pid_of("auditd"), signal.SIGCONT)).start()
+        rules("program", "network", "system-file")  # makes the check wait
+        judge("auditd paused at the start, works again before the end", "partly", look(t, env, sensors=expect), "did not work at the start", file="unseen")
+    finally:
+        os.kill(pid_of("auditd"), signal.SIGCONT)
+        rules(*KINDS)
+    try:
+        threading.Timer(4, sh, ("docker", "stop", "-t", "0", "pf-auditbeat")).start()
+        rules("program", "network", "system-file")
+        judge("shipper ends while the check waits", "stopped", look(t, env), "Auditbeat: it ended during this check", file="unseen")
+    finally:
+        rules(*KINDS)
+        sh("docker", "start", "pf-auditbeat")
         time.sleep(12)
     try:
         sh("auditctl", "-e", "0")
@@ -119,7 +146,7 @@ def elastic():
         sh("pkill", "-TERM", "-x", "auditd")
         time.sleep(1)
         # Auditbeat listens to the kernel itself, so the SIEM still gets everything.
-        judge("auditd stopped, another sensor still works", "stopped", look(t, env, sensors=expect), "Linux audit: it does not run")
+        judge("auditd stopped, another sensor still works", "stopped", look(t, env, sensors=expect), "Linux audit: ")  # with systemd the reason has other words
     finally:
         sh("auditctl", "-e", "1")
         sh("auditd", "-s", "nochange")
@@ -167,7 +194,7 @@ def wazuh():
     try:
         sh(*inside, "sh", "-c", f"echo '{add}' >> /var/ossec/etc/ossec.conf && /var/ossec/bin/wazuh-control restart >/dev/null 2>&1")
         time.sleep(10)
-        connected("the agent of Wazuh did not come back")
+        connected(NOT_BACK)
         expect = ["wazuh-agent"]
         rules(*KINDS)
         judge("nothing broken", "watching", look(t, env, sensors=expect, wait=25))
@@ -186,11 +213,11 @@ def wazuh():
         conf = "/var/ossec/etc/ossec.conf"
         sh(*inside, "sh", "-c", f"cp {conf} /tmp/conf && sed -i 's#/host-audit/audit.log#/host-audit/other.log#' {conf} && /var/ossec/bin/wazuh-control restart >/dev/null 2>&1")
         time.sleep(10)
-        connected("the agent of Wazuh did not come back")
-        judge("agent reads the wrong file", "silent", look(t, env, sensors=expect), "the way from there", **LOST)
+        connected(NOT_BACK)
+        judge("agent reads the wrong file", "silent", look(t, env, sensors=expect), BROKEN_WAY, **LOST)
         sh(*inside, "sh", "-c", f"cp /tmp/conf {conf} && /var/ossec/bin/wazuh-control restart >/dev/null 2>&1")
         time.sleep(10)
-        connected("the agent of Wazuh did not come back")
+        connected(NOT_BACK)
         sh(*inside, "pkill", "wazuh-logcollec")
         time.sleep(1)
         judge("log reader of the agent ended", "stopped", look(t, env), "its part wazuh-logcollector does not run", **LOST)

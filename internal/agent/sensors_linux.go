@@ -17,15 +17,20 @@ import (
 func LookAtSensors(ctx context.Context, expected []string) Sensors {
 	out := Sensors{Time: time.Now().UTC()}
 	procs, err := listPrograms()
-	// With the option hidepid, /proc shows only the processes of this account.
-	_, hidden := os.Stat("/proc/1")
+	// With the option hidepid, /proc hides the processes of others, or shows only
+	// their numbers.
+	_, hidden := os.ReadFile("/proc/1/comm")
 	complete := err == nil && hidden == nil
 	if !complete {
 		out.Incomplete = "this account may not see the programs of others"
 	}
+	units, err := systemdUnits(ctx, expected)
+	if err != nil && complete {
+		out.Incomplete = "systemd did not say which services should run: " + err.Error()
+	}
 	out.Audit = kernelAudit()
-	out.Sensors = findSensors(procs, systemdUnits(ctx, expected), expected, complete)
-	withAudit(out.Sensors, out.Audit)
+	out.Sensors = findSensors(procs, units, expected, complete)
+	withAudit(out.Sensors, out.Audit, procs)
 	return out
 }
 
@@ -44,11 +49,11 @@ func listPrograms() ([]process, error) {
 			continue
 		}
 		b, _ := os.ReadFile(dir + "/cgroup")
-		p := process{name: strings.TrimSpace(string(name)), group: strings.TrimSpace(string(b))}
+		p := process{pid: pid, name: strings.TrimSpace(string(name)), group: strings.TrimSpace(string(b))}
 		if _, seen := frozen[p.group]; !seen {
 			frozen[p.group] = isFrozen(p.group)
 		}
-		p.paused = st.state == "T" || frozen[p.group]
+		p.paused = st.state == "T" || st.state == "t" || frozen[p.group]
 		out = append(out, p)
 	}
 	return out, nil
@@ -72,14 +77,18 @@ func isFrozen(group string) bool {
 }
 
 // systemdUnits asks systemd about the known services. It is empty without it.
-func systemdUnits(ctx context.Context, expected []string) map[string]unit {
+func systemdUnits(ctx context.Context, expected []string) (map[string]unit, error) {
 	if _, err := os.Stat("/run/systemd/system"); err != nil {
-		return nil
+		return nil, nil
 	}
 	program, err := findProgram("systemctl", drillPath)
 	if err != nil {
-		return nil
+		return nil, err
 	}
+	return askSystemd(ctx, program, expected)
+}
+
+func askSystemd(ctx context.Context, program string, expected []string) (map[string]unit, error) {
 	args := []string{"show", "--no-pager", "--property=Id,LoadState,ActiveState,UnitFileState", "--"}
 	for _, k := range knownSensors {
 		args = append(args, k.units...)
@@ -91,9 +100,13 @@ func systemdUnits(ctx context.Context, expected []string) map[string]unit {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, program, args...).Output()
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return parseUnits(string(out))
+	units := parseUnits(string(out))
+	if len(units) == 0 {
+		return nil, errors.New("the answer of systemctl was not understood")
+	}
+	return units, nil
 }
 
 func parseUnits(text string) map[string]unit {

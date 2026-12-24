@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -34,7 +35,7 @@ func TestFindSensors(t *testing.T) {
 		"nothing there":               {id: "auditd"},
 		"runs":                        {procs: p("a", "auditd"), id: "auditd", want: SensorRunning},
 		"paused":                      {procs: p("a", "auditd!"), id: "auditd", want: SensorPaused},
-		"one of two is not paused":    {procs: p("a", "falco!", "falco"), id: "falco", want: SensorRunning},
+		"one of two is paused":        {procs: p("a", "falco!", "falco"), id: "falco", want: SensorPaused},
 		"a part is missing":           {procs: p("a", wazuh[0], wazuh[2]), id: "wazuh-agent", want: SensorStopped, says: "wazuh-logcollector"},
 		"a part is paused":            {procs: p("a", wazuh[0], wazuh[1]+"!", wazuh[2]), id: "wazuh-agent", want: SensorPaused, says: "wazuh-logcollector"},
 		"the manager is not an agent": {procs: p("m", "wazuh-logcollector", "wazuh-syscheckd", "wazuh-analysisd"), id: "wazuh-agent"},
@@ -48,6 +49,8 @@ func TestFindSensors(t *testing.T) {
 		"switched off":                {units: map[string]unit{"auditd.service": {"loaded", "inactive", "disabled"}}, id: "auditd", want: SensorOff},
 		"masked":                      {units: map[string]unit{"auditd.service": {"masked", "inactive", "masked"}}, id: "auditd", want: SensorOff, says: "masked"},
 		"switched off, but expected":  {units: map[string]unit{"auditd.service": {"loaded", "inactive", "disabled"}}, expected: []string{"auditd"}, id: "auditd", want: SensorStopped, says: "does not start by itself"},
+		"systemd says it runs":        {units: map[string]unit{"falcon-sensor.service": {"loaded", "active", "enabled"}}, id: "falcon-sensor", want: SensorUnknown, says: "not found"},
+		"static, and it runs":         {units: map[string]unit{"mdatp.service": {"loaded", "active", "static"}}, id: "mdatp", want: SensorUnknown},
 		"not installed":               {units: map[string]unit{"auditd.service": {"not-found", "inactive", ""}}, id: "auditd"},
 	} {
 		var got Sensor
@@ -72,10 +75,11 @@ func TestAuditdWithoutRecords(t *testing.T) {
 		{Audit{Enabled: true, Reader: 9}, SensorRunning, "no rules"},
 		{Audit{Reader: 9, Rules: 3}, SensorStopped, "switched off"},
 		{Audit{Enabled: true, Rules: 3}, SensorStopped, "no records"},
-		{Audit{Error: "x"}, SensorRunning, ""},
+		{Audit{Error: "x"}, SensorRunning, "not known whether it gets records: x"},
+		{Audit{Enabled: true, Reader: 8, Rules: 3}, SensorStopped, "another program"},
 	} {
 		s := []Sensor{{ID: "auditd", State: SensorRunning}, {ID: "falco", State: SensorRunning}}
-		withAudit(s, c.a)
+		withAudit(s, c.a, []process{{pid: 9, name: "auditd"}, {pid: 8, name: "auditbeat"}})
 		if s[0].State != c.want || !strings.Contains(s[0].Detail, c.says) || (c.says == "") != (s[0].Detail == "") || s[1].State != SensorRunning {
 			t.Errorf("%+v: %+v", c.a, s)
 		}
@@ -166,4 +170,76 @@ func (s *slowEnd) Read(p []byte) (int, error) {
 		time.Sleep(2 * time.Second)
 	}
 	return s.Reader.Read(p)
+}
+
+// A program that a debugger holds does nothing either.
+func TestSeesAProgramHeldByADebugger(t *testing.T) {
+	path := t.TempDir() + "/pf-held-sensor"
+	if err := copyFile("/bin/sleep", path); err != nil {
+		t.Fatal(err)
+	}
+	runtime.LockOSThread() // only the thread that started it may let it go
+	defer runtime.UnlockOSThread()
+	cmd := exec.Command(path, "60")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Ptrace: true}
+	if err := cmd.Start(); err != nil {
+		t.Skip("this machine does not allow it: ", err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	for range 100 {
+		for _, s := range LookAtSensors(context.Background(), []string{"pf-held-sensor"}).Sensors {
+			if s.ID == "pf-held-sensor" && s.State == SensorPaused {
+				return
+			}
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Error("it was not noticed")
+}
+
+// If systemd does not answer, a service that should run could be missing.
+func TestSystemdWithoutAnAnswer(t *testing.T) {
+	for name, script := range map[string]string{"fails": "exit 1", "says nothing": "exit 0", "says something else": "echo hello"} {
+		p := t.TempDir() + "/systemctl"
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+script+"\n"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if u, err := askSystemd(context.Background(), p, nil); err == nil {
+			t.Errorf("%s: %v", name, u)
+		}
+	}
+}
+
+// With hidepid=1, the numbers of all programs can be seen, but nothing else.
+func TestHiddenPrograms(t *testing.T) {
+	if os.Getenv("PF_HIDDEN") != "" {
+		s := LookAtSensors(context.Background(), []string{"no-such-sensor"})
+		_ = json.NewEncoder(os.Stdout).Encode(s)
+		os.Exit(0)
+	}
+	if os.Getuid() != 0 {
+		t.Skip("needs root")
+	}
+	exe := t.TempDir() + "/agent.test"
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := copyFile(self, exe); err != nil {
+		t.Fatal(err)
+	}
+	for _, option := range []string{"1", "2"} {
+		script := `mount -t proc -o hidepid=` + option + ` proc /proc && cp "$1" /dev/shm/pf-hidden.test && chmod 755 /dev/shm/pf-hidden.test && setpriv --reuid=65534 --regid=65534 --clear-groups env PF_HIDDEN=1 /dev/shm/pf-hidden.test -test.run '^TestHiddenPrograms$'; rm -f /dev/shm/pf-hidden.test`
+		out, err := exec.Command("unshare", "--mount", "--pid", "--fork", "sh", "-c", script, "sh", exe).Output()
+		if err != nil {
+			t.Skip("this machine does not allow it: ", err)
+		}
+		var s Sensors
+		if err := json.Unmarshal(out, &s); err != nil {
+			t.Fatalf("%v: %s", err, out)
+		}
+		if last := s.Sensors[len(s.Sensors)-1]; s.Incomplete == "" || last.State != SensorUnknown {
+			t.Errorf("hidepid=%s: %+v", option, s)
+		}
+	}
 }

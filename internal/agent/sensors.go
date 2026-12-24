@@ -49,6 +49,14 @@ type Sensors struct {
 	Incomplete string `json:"incomplete,omitempty"`
 }
 
+// Why says why the list has gaps, also if there is no list.
+func (s *Sensors) Why() string {
+	if s == nil {
+		return ""
+	}
+	return s.Incomplete
+}
+
 // known is a security program that is recognised by its name.
 type known struct {
 	id, name string
@@ -77,6 +85,7 @@ var knownSensors = []known{
 
 // process is what decides about one program.
 type process struct {
+	pid    int
 	name   string // at most 15 characters
 	group  string // the control group: one service or one container
 	paused bool
@@ -131,13 +140,12 @@ func (k known) running(procs []process, complete bool) (SensorState, string) {
 	var detail string
 	for _, ps := range groups {
 		has := func(name string) (found, paused bool) {
-			paused = true
 			for _, p := range ps {
 				if p.name == short(name) {
-					found, paused = true, paused && p.paused
+					found, paused = true, paused || p.paused
 				}
 			}
-			return found, found && paused
+			return found, paused
 		}
 		if k.not != "" {
 			if other, _ := has(k.not); other {
@@ -179,6 +187,8 @@ func (k known) service(units map[string]unit) (SensorState, string) {
 		switch {
 		case u.load == "masked" || u.file == "masked":
 			state, detail = SensorOff, name+" is installed and blocked from starting (masked)"
+		case u.active == "active":
+			return SensorUnknown, "systemd says that " + name + " runs, but its program was not found"
 		case u.file == "enabled" || u.file == "enabled-runtime":
 			return SensorStopped, name + " should run, but it is " + u.active
 		default:
@@ -189,17 +199,22 @@ func (k known) service(units map[string]unit) (SensorState, string) {
 }
 
 // withAudit corrects the state of auditd, which can run without getting records.
-func withAudit(sensors []Sensor, a Audit) {
+func withAudit(sensors []Sensor, a Audit, procs []process) {
+	reads := slices.ContainsFunc(procs, func(p process) bool { return p.name == "auditd" && uint32(p.pid) == a.Reader })
 	for i := range sensors {
 		s := &sensors[i]
-		if s.ID != "auditd" || s.State != SensorRunning || a.Error != "" {
+		if s.ID != "auditd" || s.State != SensorRunning {
 			continue
 		}
 		switch {
+		case a.Error != "":
+			s.Detail = "it is not known whether it gets records: " + a.Error
 		case !a.Enabled:
 			s.State, s.Detail = SensorStopped, "auditd runs, but the recording in the kernel is switched off"
 		case a.Reader == 0:
 			s.State, s.Detail = SensorStopped, "auditd runs, but the kernel gives it no records"
+		case !reads:
+			s.State, s.Detail = SensorStopped, "auditd runs, but the kernel gives the records to another program"
 		case a.Rules == 0:
 			s.Detail = "it has no rules, so it records almost nothing"
 		}

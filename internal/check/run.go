@@ -190,7 +190,7 @@ func Probe(ctx context.Context, command []string) (agent.Hello, []string, error)
 	defer s.close()
 	var running []string
 	for _, x := range lookAtSensors(ctx, s, nil).Sensors {
-		if x.State == agent.SensorRunning {
+		if x.State == agent.SensorRunning && targetName.MatchString(x.ID) {
 			running = append(running, x.ID)
 		}
 	}
