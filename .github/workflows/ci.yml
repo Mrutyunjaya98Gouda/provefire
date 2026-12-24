@@ -28,6 +28,14 @@ jobs:
           ./build.sh 0.0.0-ci && cp dist/SHA256SUMS /tmp/first
           (cd dist && sha256sum -c SHA256SUMS)
           ./build.sh 0.0.0-ci && diff <(grep linux /tmp/first) <(grep linux dist/SHA256SUMS)
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - run: go test -race ./...
+      - run: sudo env "PATH=$PATH" go test ./...
   lab:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
