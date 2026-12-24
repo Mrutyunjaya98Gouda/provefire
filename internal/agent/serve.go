@@ -12,9 +12,11 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/activity"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 )
 
@@ -32,6 +34,9 @@ type Options struct {
 }
 
 const maxMessage = 1 << 20
+
+// MaxLines is how many lines of the log are returned for one token.
+const MaxLines = maxLogLines
 
 // Serve answers requests until the input ends or ctx is done.
 func Serve(ctx context.Context, in io.Reader, out io.Writer, o Options) error {
@@ -101,15 +106,25 @@ func hello(o Options, left []Cleanup) Hello {
 }
 
 func answer(ctx context.Context, r *Runner, q Request, o Options) Reply {
+	n := 0
+	for _, set := range []bool{q.Step != nil, q.Search != nil, q.Sensors != nil} {
+		if set {
+			n++
+		}
+	}
 	switch {
-	case q.Step != nil && q.Search == nil:
+	case n != 1:
+	case q.Sensors != nil:
+		s := LookAtSensors(ctx, q.Sensors.Names)
+		return Reply{Sensors: &s}
+	case q.Step != nil:
 		d, v, err := o.resolve(q.Step)
 		if err != nil {
 			return Reply{Error: err.Error()}
 		}
 		res := r.Run(ctx, q.Step.Token, d, v)
 		return Reply{Result: &res}
-	case q.Search != nil && q.Step == nil:
+	case q.Search != nil:
 		if o.HostLog == "" {
 			return Reply{Error: "the agent was started without --host-log"}
 		}
@@ -119,14 +134,14 @@ func answer(ctx context.Context, r *Runner, q Request, o Options) Reply {
 		}
 		return Reply{Search: found}
 	}
-	return Reply{Error: "a request needs either step or search"}
+	return Reply{Error: "a request needs exactly one of step, search and sensors"}
 }
 
 // resolve finds the drill that was asked for. Built-in drills are always taken
 // from the agent's own copy.
 func (o Options) resolve(s *Step) (*drill.Drill, drill.Variant, error) {
 	var d *drill.Drill
-	for _, b := range o.Builtin {
+	for _, b := range slices.Concat(o.Builtin, activity.All()) {
 		if b.Digest == s.Digest {
 			d = b
 		}

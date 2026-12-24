@@ -1,6 +1,6 @@
 # Readiness
 
-**Beta.** State of 24 December 2026. A second Claude session, which had not built it, attacked version 0.1.0 and found and fixed 21 faults. There has been no independent security review by people. The interface in the browser (0.2.0) had its own separate review by another Claude session: 14 faults, all fixed. Each has a test that failed before the fix, except one about the names of results.
+**Beta.** State of 24 December 2026. A second Claude session, which had not built it, attacked version 0.1.0 and found and fixed 21 faults. There has been no independent security review by people. The interface in the browser (0.2.0) had its own separate review by another Claude session: 14 faults, all fixed. So did the blind spot finder (0.3.0): 15 faults, all fixed. Each has a test that failed before the fix, except one about the names of results.
 
 | Gate | State | Evidence, or what is missing |
 |---|---|---|
@@ -16,6 +16,10 @@
 | 10. Performance | Passed | On a cloud machine with 4 cores: 9 ms for each attempt with cleanup. Searching 100 MB of audit log takes 0.12 s and 2 MB of memory (`go test ./internal/agent -run '^$' -bench .`). The wait for the alert decides the length of a run |
 | 11. Release | Passed | [0.1.0](https://github.com/Mrutyunjaya98Gouda/provefire/releases/tag/v0.1.0), a pre-release. The published files match their checksums, and the install steps of the README were followed in a clean Debian 12 container (x86-64). The ARM64 file was not started |
 | 12. Documentation | Passed | Quick start followed from a clean clone, configuration, diagram, limits, troubleshooting |
+
+## Blind spots
+
+Tested in the lab with Linux audit, Auditbeat with Elastic 9.2.3, and a real Wazuh 4.14.1 agent: 34 situations, 34 expected answers. The lab in CI runs on a machine with systemd. A separate review by another Claude session found 15 faults, 12 of which could show a machine as "watching" that is not. All are fixed and have a test. The tests failed on the old code, except two that need functions it did not have (systemd gives no answer, an answer for another attempt). Not tested: the other sensors that are known by name, and control groups of version 1.
 
 ## The interface
 

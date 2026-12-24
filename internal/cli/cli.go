@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/activity"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/atomic"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
@@ -34,13 +35,14 @@ const usage = `ProveFire checks whether your security alerts really go off.
   provefire doctor SUITE               check permission, machines, SIEM and rules, run no drill
   provefire plan SUITE                 show every command, run nothing
   provefire run [options] SUITE        run the drills and check the alerts
+  provefire blind-spots [options] SUITE   check whether the sensors run and what they do not see
   provefire ui [SUITE]                 open the interface in the browser, only on this computer
   provefire diff BEFORE.json AFTER.json   compare two runs
   provefire cleanup                    finish the cleanup of a run that was cut off
   provefire agent [options]            started by "run" on the tested machine
   provefire version
 
-Exit codes: 0 as expected, 1 missed alerts or false alarms, 2 wrong use,
+Exit codes: 0 as expected, 1 missed alerts, false alarms or blind spots, 2 wrong use,
 3 without an answer, 4 a cleanup failed.
 `
 
@@ -70,7 +72,14 @@ func Main(e Env) int {
 	defer stop()
 	commands := map[string]func(context.Context, []string) (int, error){
 		"lint": e.lint, "doctor": e.doctor, "plan": e.plan, "run": e.run, "diff": e.diff, "cleanup": e.cleanup, "agent": e.agent,
-		"import-atomic": e.importAtomic, "ui": e.ui,
+		"import-atomic": e.importAtomic, "ui": e.ui, "blind-spots": e.blindSpots,
+		// Not in the help: it does the harmless work of "blind-spots".
+		"activity": func(_ context.Context, args []string) (int, error) {
+			if err := activity.Main(args, e.Getenv(agent.TokenEnv)); err != nil {
+				return check.ExitUsage, err
+			}
+			return 0, nil
+		},
 		"version": func(context.Context, []string) (int, error) {
 			_, err := fmt.Fprintln(e.Out, e.Version)
 			return 0, err
@@ -154,8 +163,11 @@ func (e Env) importAtomic(_ context.Context, args []string) (int, error) {
 	return code, nil
 }
 
-func (e Env) load(path string) (*check.Runner, error) {
-	s, err := check.LoadSuite(path)
+func (e Env) load(path string) (*check.Runner, error) { return e.open(path, false) }
+
+// open reads the settings. A draft may lack checks.
+func (e Env) open(path string, draft bool) (*check.Runner, error) {
+	s, _, err := check.ReadSuite(path, draft)
 	if err != nil {
 		return nil, err
 	}
@@ -355,6 +367,41 @@ func (e Env) run(ctx context.Context, args []string) (int, error) {
 	}
 	for format, path := range out {
 		if err := report.WriteFile(path, func(w io.Writer) error { return report.Formats[format](w, rep) }); err != nil {
+			return check.ExitInconclusive, err
+		}
+	}
+	code := rep.ExitCode()
+	if runErr != nil && code != check.ExitCleanup {
+		code = check.ExitInconclusive
+	}
+	return code, runErr
+}
+
+func (e Env) blindSpots(ctx context.Context, args []string) (int, error) {
+	f := e.flags("blind-spots")
+	path := f.String("json", "", "write the report to this file")
+	if err := f.Parse(args); err != nil {
+		return check.ExitUsage, nil
+	}
+	p, err := one(f.Args(), "suite file")
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	r, err := e.open(p, true)
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	if *path != "" {
+		if st, err := os.Stat(filepath.Dir(*path)); err != nil || !st.IsDir() {
+			return check.ExitUsage, fmt.Errorf("there is no folder for the report %s", *path)
+		}
+	}
+	rep, runErr := r.Watch(ctx)
+	if err := report.WatchText(e.Out, rep); err != nil {
+		return check.ExitInconclusive, err
+	}
+	if *path != "" {
+		if err := report.WriteFile(*path, func(w io.Writer) error { return report.WatchJSON(w, rep) }); err != nil {
 			return check.ExitInconclusive, err
 		}
 	}

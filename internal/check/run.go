@@ -122,7 +122,7 @@ const maxSkew = time.Minute
 // Run performs all checks. It returns a report even if some could not be made.
 func (r *Runner) Run(ctx context.Context) (*Report, error) {
 	rep := &Report{Schema: 1, Version: r.Version, Started: time.Now().UTC(),
-		Approval: fmt.Sprintf("%s for %s, until %s", r.Scope.ApprovedBy, r.Scope.Owner, r.Scope.Expires.Format(time.DateOnly))}
+		Approval: r.approval()}
 	byID := map[string]*drill.Drill{}
 	for _, d := range r.Drills {
 		byID[d.ID] = d
@@ -147,6 +147,10 @@ func (r *Runner) Run(ctx context.Context) (*Report, error) {
 	}
 	rep.Finished = time.Now().UTC()
 	return rep, ctx.Err()
+}
+
+func (r *Runner) approval() string {
+	return fmt.Sprintf("%s for %s, until %s", r.Scope.ApprovedBy, r.Scope.Owner, r.Scope.Expires.Format(time.DateOnly))
 }
 
 // CheckDrills reports the first drill of the suite that is missing or not
@@ -176,14 +180,21 @@ func (r *Runner) Reach(ctx context.Context, t Target) error {
 	return r.admit(s)
 }
 
-// Probe asks an agent which machine it is on, and ends it again. No drill runs.
-func Probe(ctx context.Context, command []string) (agent.Hello, error) {
+// Probe asks an agent which machine it is on and which sensors run there, and
+// ends it again. No drill runs.
+func Probe(ctx context.Context, command []string) (agent.Hello, []string, error) {
 	s, err := dial(ctx, command)
 	if err != nil {
-		return agent.Hello{}, err
+		return agent.Hello{}, nil, err
 	}
 	defer s.close()
-	return s.hello, nil
+	var running []string
+	for _, x := range lookAtSensors(ctx, s, nil).Sensors {
+		if x.State == agent.SensorRunning && targetName.MatchString(x.ID) {
+			running = append(running, x.ID)
+		}
+	}
+	return s.hello, running, nil
 }
 
 // command starts the agent of a target.
@@ -564,14 +575,19 @@ func (r *Runner) gap(res *Result) {
 	if res.Status != StatusMissed && res.Status != StatusFalseAlarm {
 		return
 	}
+	res.KnownGap = r.knownGap(res.Drill, res.Variant, res.Lookalike)
+}
+
+func (r *Runner) knownGap(drill, variant string, lookalike bool) (reason string) {
 	for _, g := range r.Suite.KnownGaps {
 		// A gap for the whole drill accepts missed attacks. A false alarm is
 		// another fault, so its look-alike must be named.
-		all := g.Variant == "" && !res.Lookalike
-		if g.Drill == res.Drill && (all || g.Variant == res.Variant) && time.Now().Before(g.Until.AddDate(0, 0, 1)) {
-			res.KnownGap = g.Reason
+		all := g.Variant == "" && !lookalike
+		if g.Drill == drill && (all || g.Variant == variant) && time.Now().Before(g.Until.AddDate(0, 0, 1)) {
+			reason = g.Reason
 		}
 	}
+	return reason
 }
 
 // Exit codes. The most serious one wins.

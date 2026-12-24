@@ -22,7 +22,6 @@ import (
 )
 
 const (
-	tokenEnv = "PROVEFIRE_TOKEN"
 	// drillPath is the PATH of every drill, whoever started the agent.
 	drillPath = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 )
@@ -229,7 +228,7 @@ func (r *Runner) start(ctx context.Context, res *Result, v drill.Variant, work, 
 	var out counter
 	env := append([]string{
 		"PATH=" + drillPath,
-		"HOME=" + filepath.Join(work, "home"), "LANG=C.UTF-8", tokenEnv + "=" + token,
+		"HOME=" + filepath.Join(work, "home"), "LANG=C.UTF-8", TokenEnv + "=" + token,
 	}, drill.Expand(v.Env, work, token)...)
 	search := drillPath
 	for _, e := range env {

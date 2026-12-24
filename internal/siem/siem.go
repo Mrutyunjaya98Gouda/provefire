@@ -69,6 +69,26 @@ type Match struct {
 	Detail        string
 }
 
+// Contact is what a SIEM knows about a machine beyond single events.
+type Contact struct {
+	// Last is the time of the newest event from it, by the clock of the machine,
+	// or zero if there is none or the SIEM does not say.
+	Last time.Time `json:"last,omitzero"`
+	// Cut is set if the SIEM itself says that it has lost the machine.
+	Cut bool `json:"cut,omitempty"`
+	// Old is set if Last is from before the activity of a check.
+	Old    bool   `json:"old,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// Hearer is a SIEM that can say when it last heard of a machine.
+type Hearer interface {
+	Heard(ctx context.Context, hostname string) (Contact, error)
+}
+
+// Full reports whether there may be more events than were returned.
+func Full(events []Event) bool { return len(events) >= perToken }
+
 // SIEM is a system under test.
 type SIEM interface {
 	Events(ctx context.Context, tokens []string) (map[string][]Event, error)

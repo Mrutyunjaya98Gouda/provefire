@@ -1,0 +1,10 @@
+schema: 1
+id: watch-program
+name: Start a program
+techniques: [T1562]
+tactic: defense-evasion
+risk: read-only
+why: Everyday activity, not an attack. It shows whether the sensor sees programs that start.
+safe: Starts "true", which does nothing.
+attack:
+  - {id: plain, change: none, requires: ["true"], run: [/proc/self/exe, activity, program]}

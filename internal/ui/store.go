@@ -30,6 +30,7 @@ type store struct{ suite string }
 
 func (s store) dir() string     { return filepath.Dir(s.suite) }
 func (s store) results() string { return filepath.Join(s.dir(), "results") }
+func (s store) watches() string { return filepath.Join(s.dir(), "blind-spots") }
 func (s store) drills() string  { return filepath.Join(s.dir(), "drills") }
 
 // files is one consistent look at the settings.
@@ -310,36 +311,37 @@ func (s store) choose(f *files, id, rule string) error {
 
 var resultName = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z(-[0-9]{1,3})?$`)
 
-func (s store) save(rep *check.Report) (string, error) {
-	if err := os.MkdirAll(s.results(), 0o700); err != nil {
-		return "", err
+func (s store) save(rep *check.Report) error {
+	return save(s.results(), rep.Started, func(w io.Writer) error { return report.JSON(w, rep) })
+}
+
+func (s store) saveWatch(rep *check.WatchReport) error {
+	return save(s.watches(), rep.Started, func(w io.Writer) error { return report.WatchJSON(w, rep) })
+}
+
+// save writes a new file that is named after its time.
+func save(folder string, started time.Time, write func(io.Writer) error) error {
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		return err
 	}
-	base := rep.Started.UTC().Format("20060102T150405Z")
+	base := started.UTC().Format("20060102T150405Z")
 	name := base
 	for i := 2; ; i++ {
-		if _, err := os.Lstat(filepath.Join(s.results(), name+".json")); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(filepath.Join(folder, name+".json")); errors.Is(err, fs.ErrNotExist) {
 			break
 		}
 		if i > 999 {
-			return "", errors.New("there are too many results of the same second")
+			return errors.New("there are too many results of the same second")
 		}
 		name = fmt.Sprintf("%s-%d", base, i)
 	}
-	return name, report.WriteFile(filepath.Join(s.results(), name+".json"), func(w io.Writer) error { return report.JSON(w, rep) })
+	return report.WriteFile(filepath.Join(folder, name+".json"), write)
 }
 
 func (s store) read(name string) (*check.Report, error) {
-	if !resultName.MatchString(name) {
-		return nil, errors.New("there is no such result")
-	}
-	f, err := os.Open(filepath.Join(s.results(), name+".json"))
-	if err != nil {
-		return nil, errors.New("there is no such result")
-	}
-	defer f.Close()
 	var rep check.Report
-	if err := json.NewDecoder(io.LimitReader(f, 64<<20)).Decode(&rep); err != nil {
-		return nil, fmt.Errorf("the result %s cannot be read: %w", name, err)
+	if err := read(s.results(), name, &rep); err != nil {
+		return nil, err
 	}
 	if rep.Schema != 1 {
 		return nil, fmt.Errorf("the result %s is not from this version", name)
@@ -347,9 +349,35 @@ func (s store) read(name string) (*check.Report, error) {
 	return &rep, nil
 }
 
-// names lists the results, newest first.
-func (s store) names() ([]string, error) {
-	entries, err := os.ReadDir(s.results())
+func (s store) readWatch(name string) (*check.WatchReport, error) {
+	var rep check.WatchReport
+	if err := read(s.watches(), name, &rep); err != nil {
+		return nil, err
+	}
+	if rep.Schema != check.WatchSchema {
+		return nil, fmt.Errorf("the result %s is not from this version", name)
+	}
+	return &rep, nil
+}
+
+func read(folder, name string, into any) error {
+	if !resultName.MatchString(name) {
+		return errors.New("there is no such result")
+	}
+	f, err := os.Open(filepath.Join(folder, name+".json"))
+	if err != nil {
+		return errors.New("there is no such result")
+	}
+	defer f.Close()
+	if err := json.NewDecoder(io.LimitReader(f, 64<<20)).Decode(into); err != nil {
+		return fmt.Errorf("the result %s cannot be read: %w", name, err)
+	}
+	return nil
+}
+
+// names lists the results in a folder, newest first.
+func names(folder string) ([]string, error) {
+	entries, err := os.ReadDir(folder)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}

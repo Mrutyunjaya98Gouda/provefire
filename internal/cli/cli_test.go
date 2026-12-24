@@ -20,6 +20,9 @@ import (
 
 // The test binary is also the agent.
 func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "activity" {
+		os.Exit(activityWithSensor())
+	}
 	if root := os.Getenv("PROVEFIRE_TEST_ROOT"); root != "" && len(os.Args) > 1 && os.Args[1] == "agent" {
 		os.Exit(Main(Env{Args: os.Args[1:], In: os.Stdin, Out: os.Stdout, Err: os.Stderr, Getenv: os.Getenv, Version: "test", Root: root}))
 	}

@@ -16,6 +16,21 @@ Read on 23 December 2026 from public pages, and checked again on 24 December exc
 | [Cymulate](https://cymulate.com/uploaded-files/2026/05/Detection-Engineering-2026.pdf) (commercial) | Yes | Yes | Suggests rules. Causes not described | Paid product |
 | ProveFire | Converts single Linux tests from Atomic Red Team, 12 run so far | Yes: Elastic, Wazuh, files of JSON lines | Nine steps, the first broken one is named | Beta. No Windows, no Splunk or Sentinel, no cloud. The web interface is for one person on one computer |
 
+## Checking the sensors themselves
+
+Read on 24 December 2026. None of these was installed or measured, except Wazuh in the lab.
+
+| Tool | What it checks | What its page does not describe |
+|---|---|---|
+| [LimaCharlie's silent sensor search](https://limacharlie.io/blog/detect-silent-sensors-edr-telemetry-gaps-with-limacharlie) | When each sensor last spoke to the cloud | Test activity. A sensor that is connected but leaves things out |
+| [Elastic's rule for telemetry loss](https://www.elastic.co/docs/reference/security/prebuilt-rules/rules/cross-platform/defense_evasion_missing_events_after_alert) | An alert of Elastic Defend with no event from that host afterwards | Hosts without an alert |
+| [`elastic-endpoint status`](https://www.elastic.co/docs/troubleshoot/security/elastic-defend) | Health of the parts and of the policy, by the product itself | Whether events arrive |
+| [Wazuh's log collector state](https://documentation.wazuh.com/current/user-manual/reference/statistics-files/wazuh-logcollector-state.html) | Events and drops for each source, by the product itself | Activity that no source records |
+| [Coalmine](https://www.zscaler.com/blogs/product-insights/coalmine) (Red Canary, now Zscaler) | Scheduled harmless tests on its own virtual machines, with several sensors | Use on your own machines |
+| [opseclint](https://docs.rs/crate/opseclint/1.3.0) | Predicts from a command what a sensor should record. Runs nothing | Whether a real sensor does |
+
+Test signals and silence alarms are not new. ProveFire adds a small, free way to try single kinds of activity on your own machine and to tell "stopped", "not sent" and "left out" apart. No claim is made that nobody else does this: the search was short. Vendors' own checks see inside their product and run all the time, which ProveFire does not.
+
 ## Where the others are stronger
 
 - Atomic Red Team, Caldera and the commercial products have far more attacks, and cover Windows.

@@ -53,6 +53,9 @@ type Target struct {
 	// HostLog is only for an agent on this machine. Elsewhere it belongs to
 	// the agent command.
 	HostLog string `yaml:"host_log"`
+	// Sensors should run on this machine, by the id of a known one or by the
+	// name of the program.
+	Sensors []string `yaml:"sensors"`
 }
 
 // Check expects one rule to notice one drill.
@@ -180,6 +183,11 @@ func parseSuite(b []byte, draft bool) (*Suite, error) {
 		}
 		if len(t.Agent) > 0 && t.HostLog != "" {
 			bad("target %q: give --host-log to the agent command instead of host_log", t.Name)
+		}
+		for _, x := range t.Sensors {
+			if !targetName.MatchString(x) {
+				bad("target %q: %q is not the name of a sensor", t.Name, x)
+			}
 		}
 		names = append(names, t.Name)
 	}

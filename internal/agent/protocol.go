@@ -14,10 +14,13 @@ import (
 )
 
 // Protocol is the version of the messages.
-const Protocol = 1
+const Protocol = 2
 
 // DefaultTimeout is for variants that name none.
 const DefaultTimeout = 30 * time.Second
+
+// TokenEnv is the name under which a drill gets its token.
+const TokenEnv = "PROVEFIRE_TOKEN"
 
 // TokenPattern is what a token looks like: one word without punctuation, so
 // that a search engine keeps it whole.
@@ -41,6 +44,14 @@ type Hello struct {
 type Request struct {
 	Step   *Step    `json:"step,omitempty"`
 	Search []string `json:"search,omitempty"`
+	// Sensors asks which security programs run.
+	Sensors *Expected `json:"sensors,omitempty"`
+}
+
+// Expected names sensors that should run on this machine, by the id of a known
+// one or by the name of the program.
+type Expected struct {
+	Names []string `json:"names,omitempty"`
 }
 
 // Step asks for one attempt.
@@ -55,9 +66,10 @@ type Step struct {
 
 // Reply answers one request.
 type Reply struct {
-	Error  string           `json:"error,omitempty"`
-	Result *Result          `json:"result,omitempty"`
-	Search map[string]Found `json:"search,omitempty"`
+	Error   string           `json:"error,omitempty"`
+	Result  *Result          `json:"result,omitempty"`
+	Search  map[string]Found `json:"search,omitempty"`
+	Sensors *Sensors         `json:"sensors,omitempty"`
 }
 
 // Outcome says how an attempt ended on the machine.

@@ -47,6 +47,7 @@ type held struct{ value, address string }
 
 // run is a check that is going on.
 type run struct {
+	watch       bool // it looks for blind spots
 	cancel      context.CancelFunc
 	stopping    bool
 	targets     []string
@@ -72,6 +73,8 @@ func (a *app) routes() http.Handler {
 	m.Handle("GET /api/state", answer(a.state))
 	m.Handle("GET /api/run", answer(a.progress))
 	m.HandleFunc("GET /api/runs/{name}", a.result)
+	m.HandleFunc("GET /api/blind-spots/{name}", a.watched)
+	m.Handle("POST /api/blind-spots", answer(a.startWatch))
 	m.Handle("POST /api/run", answer(a.start))
 	m.Handle("POST /api/stop", answer(a.stop))
 	m.Handle("POST /api/approve", answer(a.approve))
@@ -108,6 +111,8 @@ type stateJSON struct {
 	Tests       []testJSON     `json:"tests"`
 	Runs        []runJSON      `json:"runs"`
 	Setup       Setup          `json:"setup"`
+	Watches     []runJSON      `json:"watches"` // earlier looks for blind spots
+	Activities  []activityJSON `json:"activities"`
 }
 
 type systemJSON struct {
@@ -166,7 +171,7 @@ const maxRuns = 30
 func (a *app) state(context.Context, nothing) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	st := stateJSON{Version: a.o.Version, Folder: a.store.dir(), Local: a.o.Local, Machines: []machineJSON{}, Tests: []testJSON{}, Runs: []runJSON{}}
+	st := stateJSON{Version: a.o.Version, Folder: a.store.dir(), Local: a.o.Local, Machines: []machineJSON{}, Tests: []testJSON{}, Runs: []runJSON{}, Watches: []runJSON{}, Activities: []activityJSON{}}
 	f, err := a.store.load()
 	if errors.Is(err, errNoSetup) {
 		return st, nil
@@ -191,12 +196,12 @@ func (a *app) state(context.Context, nothing) (any, error) {
 		}
 	}
 	st.Setup = readSetup(f)
-	names, err := a.store.names()
+	found, err := names(a.store.results())
 	if err != nil {
 		st.Problem = err.Error()
 		return st, nil
 	}
-	for _, n := range names[:min(len(names), maxRuns)] {
+	for _, n := range found[:min(len(found), maxRuns)] {
 		if _, ok := a.summaries[n]; !ok {
 			// A result that cannot be read stays in the list. Without it, an older
 			// one would look like the newest.
@@ -214,6 +219,10 @@ func (a *app) state(context.Context, nothing) (any, error) {
 		}
 		t, _ := time.Parse("20060102T150405Z", n[:16])
 		st.Runs = append(st.Runs, runJSON{n, t.Format(time.RFC3339), a.summaries[n]})
+	}
+	st.Activities = activities(f.scope)
+	if st.Watches, err = a.watches(); err != nil {
+		st.Problem = err.Error()
 	}
 	return st, nil
 }
@@ -595,32 +604,43 @@ func (a *app) start(_ context.Context, in startIn) (any, error) {
 	// A machine that none of the chosen tests is for is not contacted.
 	su.Targets = slices.DeleteFunc(slices.Clone(su.Targets), func(t check.Target) bool { return !slices.Contains(now.targets, t.Name) })
 	r := &check.Runner{Suite: &su, Scope: f.scope, Drills: f.drills, SIEM: system, Self: a.o.Self, Version: a.o.Version, Poll: a.poll,
-		Log: func(string, ...any) { /* the page shows Notify instead */ }, Notify: func(p check.Progress) {
-			a.mu.Lock()
-			defer a.mu.Unlock()
-			if now.now.Stage != "" {
-				now.done++
-			}
-			if p.Stage != now.now.Stage {
-				now.since = a.now()
-			}
-			now.now = p
-		}}
+		Log: func(string, ...any) { /* the page shows Notify instead */ }, Notify: a.follow(now)}
 	a.run, a.lastError = now, ""
-	a.work.Go(func() { a.finish(r, ctx, cancel) })
+	a.work.Go(func() {
+		defer cancel()
+		rep, err := r.Run(ctx)
+		if rep == nil {
+			a.finish(err, nil)
+			return
+		}
+		a.finish(err, func() error { return a.store.save(rep) })
+	})
 	return nothing{}, nil
 }
 
-func (a *app) finish(r *check.Runner, ctx context.Context, cancel func()) {
-	defer cancel()
-	rep, err := r.Run(ctx)
+// follow keeps the progress of a check.
+func (a *app) follow(now *run) func(check.Progress) {
+	return func(p check.Progress) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if now.now.Stage != "" {
+			now.done++
+		}
+		if p.Stage != now.now.Stage {
+			now.since = a.now()
+		}
+		now.now = p
+	}
+}
+
+func (a *app) finish(err error, save func() error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if errors.Is(err, context.Canceled) {
 		err = errors.New("the check was stopped. Tests without a result do not count as working")
 	}
-	if rep != nil {
-		if _, saveErr := a.store.save(rep); saveErr != nil {
+	if save != nil {
+		if saveErr := save(); saveErr != nil {
 			err = errors.Join(err, fmt.Errorf("the result could not be saved: %w", saveErr))
 		}
 	}
@@ -643,6 +663,7 @@ func (a *app) stop(context.Context, nothing) (any, error) {
 type progressJSON struct {
 	Running  bool           `json:"running"`
 	Stopping bool           `json:"stopping"`
+	Watch    bool           `json:"watch"`
 	Machine  string         `json:"machine"`
 	Stage    check.Stage    `json:"stage"`
 	Test     string         `json:"test"`
@@ -665,7 +686,7 @@ func (a *app) progress(context.Context, nothing) (any, error) {
 		return progressJSON{Error: a.lastError, Machines: []machineState{}}, nil
 	}
 	r := a.run
-	p := progressJSON{Running: true, Stopping: r.stopping, Machine: cmp.Or(r.now.Target, r.targets[0]), Stage: cmp.Or(r.now.Stage, check.StageConnect), Test: r.now.Drill, Done: r.done, Total: r.total}
+	p := progressJSON{Running: true, Stopping: r.stopping, Watch: r.watch, Machine: cmp.Or(r.now.Target, r.targets[0]), Stage: cmp.Or(r.now.Stage, check.StageConnect), Test: r.now.Drill, Done: r.done, Total: r.total}
 	if !r.since.IsZero() {
 		p.Seconds = a.now().Sub(r.since).Seconds()
 	}

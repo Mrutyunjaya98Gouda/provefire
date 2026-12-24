@@ -9,10 +9,11 @@
 * { box-sizing: border-box; min-width: 0; }
 html { scroll-padding-top: 16px; }
 body { margin: 0; background: #fff; color: var(--ink); font: 17px/1.5 "Atkinson Hyperlegible Next", Verdana, sans-serif; }
-h1, h2, h3, p, ul, ol, dl, dd, fieldset, legend { margin: 0; padding: 0; border: 0; }
+h1, h2, h3, h4, p, ul, ol, dl, dd, fieldset, legend { margin: 0; padding: 0; border: 0; }
 h1 { font-size: clamp(30px, 4.6vw, 46px); line-height: 1.1; font-weight: 700; letter-spacing: -.015em; text-wrap: balance; }
 h2 { font-size: 24px; line-height: 1.25; font-weight: 700; }
 h3 { font-size: 18px; line-height: 1.35; font-weight: 700; }
+h4 { font-size: 17px; }
 ul, ol { list-style: none; }
 a { color: var(--go); text-underline-offset: 3px; }
 :focus-visible { outline: 3px solid #f0a500; outline-offset: 2px; border-radius: 4px; }
@@ -81,6 +82,13 @@ a.lane:hover { background: var(--field-2); }
 .result small { display: block; font-weight: 400; }
 .big { margin-top: 36px; background: var(--field-2); border-radius: 14px; padding: 26px 12px 20px; }
 .big .cols { margin-top: 10px; font-size: 16px; }
+
+/* what is seen on each computer: single marks, not a way */
+.eyes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.eyes > span { text-align: center; line-height: 1.25; padding-inline: 4px; }
+.eyes .stop::before { display: none; }
+.eyes .stop.ok i { width: 32px; height: 32px; }
+li.lane { margin-block: 0; }
 
 .split { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(260px, 1fr); gap: 32px 64px; align-items: start; }
 .todo > li { padding-block: 24px; border-top: 1px solid var(--line); display: grid; gap: 10px; }
@@ -159,7 +167,7 @@ thead th { border-top: 0; color: var(--soft); font-weight: 400; }
   nav a { padding-inline: 9px; font-size: 16px; }
   .lane { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; padding-block: 16px; }
   .lane.head { display: none; }
-  .lane .track { grid-column: 1 / -1; order: 3; margin-inline: -4%; }
+  .lane .track, .lane .eyes { grid-column: 1 / -1; order: 3; margin-inline: -4%; }
   .result { text-align: right; max-width: 150px; }
   .big .cols { font-size: 13px; }
   .big { padding-inline: 2px; }

@@ -1,0 +1,11 @@
+schema: 1
+id: watch-system-file
+name: Create a file in a system folder
+techniques: [T1562]
+tactic: defense-evasion
+risk: system-file
+needs_root: true
+why: Everyday activity, not an attack. It shows whether the sensor sees changes in /etc/cron.d, where programs can be made to start by themselves.
+safe: Writes one empty file, which is removed at once. It has no content, so cron has nothing to start.
+attack:
+  - {id: plain, change: none, creates: ["/etc/cron.d/provefire-{token}.test"], run: [/proc/self/exe, activity, system-file]}

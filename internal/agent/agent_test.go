@@ -252,7 +252,7 @@ func TestServe(t *testing.T) {
 	if r[0].Result == nil || r[0].Result.Outcome != Ran {
 		t.Errorf("%+v", r[0])
 	}
-	for i, want := range []string{"no variant", "either step or search", "--host-log"} {
+	for i, want := range []string{"no variant", "exactly one of", "--host-log"} {
 		if !strings.Contains(r[i+1].Error, want) {
 			t.Errorf("want %q, got %q", want, r[i+1].Error)
 		}
@@ -346,7 +346,7 @@ func keepsStarting(t *testing.T, more int) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command("/bin/sh", loop)
-	cmd.Env = []string{tokenEnv + "=" + tok}
+	cmd.Env = []string{TokenEnv + "=" + tok}
 	for i := range more {
 		cmd.Env = append(cmd.Env, fmt.Sprintf("V%d=x", i))
 	}

@@ -1,0 +1,128 @@
+[
+ {
+  "situation": "nothing broken",
+  "expected": "watching",
+  "answer": "watching",
+  "detail": "everything that was tried arrived",
+  "kinds": {
+   "program": "seen",
+   "file": "seen",
+   "system_file": "seen",
+   "network": "seen"
+  },
+  "exit": 0,
+  "right": true
+ },
+ {
+  "situation": "settings leave out: file",
+  "expected": "partly",
+  "answer": "partly",
+  "detail": "not seen: create a file in a temporary folder. Contact: Wazuh lists its agent on this machine as active",
+  "kinds": {
+   "program": "seen",
+   "file": "unseen",
+   "system_file": "seen",
+   "network": "seen"
+  },
+  "exit": 1,
+  "right": true
+ },
+ {
+  "situation": "settings leave out: network",
+  "expected": "partly",
+  "answer": "partly",
+  "detail": "not seen: open a network connection inside the computer. Contact: Wazuh lists its agent on this machine as active",
+  "kinds": {
+   "program": "seen",
+   "file": "seen",
+   "system_file": "seen",
+   "network": "unseen"
+  },
+  "exit": 1,
+  "right": true
+ },
+ {
+  "situation": "log reader of the agent paused",
+  "expected": "stopped",
+  "answer": "stopped",
+  "detail": "Wazuh agent: wazuh-logcollector is there, but it is paused and does nothing. Contact: Wazuh lists its agent on this machine as active",
+  "kinds": {
+   "program": "lost",
+   "file": "lost",
+   "system_file": "lost",
+   "network": "lost"
+  },
+  "exit": 1,
+  "right": true
+ },
+ {
+  "situation": "nothing broken, no archive to look into",
+  "expected": "unknown",
+  "answer": "unknown",
+  "detail": "it is not known whether everything is seen. Not clear: start a program, create a file in a temporary folder, create a file in a system folder, open a network connection inside the computer. Contact: Wazuh lists its agent on this machine as active",
+  "kinds": {
+   "program": "unknown",
+   "file": "unknown",
+   "system_file": "unknown",
+   "network": "unknown"
+  },
+  "exit": 3,
+  "right": true
+ },
+ {
+  "situation": "agent reads the wrong file",
+  "expected": "silent",
+  "answer": "silent",
+  "detail": "none of the activity arrived. The machine wrote it down, so the way from there to the SIEM is broken. Contact: Wazuh lists its agent on this machine as active",
+  "kinds": {
+   "program": "lost",
+   "file": "lost",
+   "system_file": "lost",
+   "network": "lost"
+  },
+  "exit": 1,
+  "right": true
+ },
+ {
+  "situation": "log reader of the agent ended",
+  "expected": "stopped",
+  "answer": "stopped",
+  "detail": "Wazuh agent: its part wazuh-logcollector does not run. Contact: Wazuh lists its agent on this machine as active",
+  "kinds": {
+   "program": "lost",
+   "file": "lost",
+   "system_file": "lost",
+   "network": "lost"
+  },
+  "exit": 1,
+  "right": true
+ },
+ {
+  "situation": "agent stopped",
+  "expected": "stopped",
+  "answer": "stopped",
+  "detail": "Wazuh agent: it does not run here, although the settings expect it. the SIEM says that it has lost this machine. Contact: Wazuh lists its agent on this machine as disconnected, last heard of at 2026-12-24 15:43:37 UTC",
+  "kinds": {
+   "program": "lost",
+   "file": "lost",
+   "system_file": "lost",
+   "network": "lost"
+  },
+  "exit": 1,
+  "right": true
+ },
+ {
+  "situation": "agent stopped, not named, no archive",
+  "expected": "silent",
+  "answer": "silent",
+  "detail": "none of the activity arrived, although something runs that should send it: Linux audit, Auditbeat, Filebeat. the SIEM says that it has lost this machine. Not clear: start a program, create a file in a temporary folder, create a file in a system folder, open a network connection inside the computer. Contact: Wazuh lists its agent on this machine as disconnected, last heard of at 2026-12-24 15:43:37 UTC",
+  "kinds": {
+   "program": "unknown",
+   "file": "unknown",
+   "system_file": "unknown",
+   "network": "unknown"
+  },
+  "exit": 1,
+  "right": true
+ }
+]
