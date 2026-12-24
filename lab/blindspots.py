@@ -32,7 +32,6 @@ def rules(*kinds):
 def look(suite, env, wait=10, host_log=True, scope=None, sensors=(), prefix=()):
     """Runs one check and returns the answer for the machine."""
     with tempfile.TemporaryDirectory() as tmp:
-        os.chmod(tmp, 0o755)
         scope = scope or "risk: [read-only, workspace, system-file]\nallow_root: true"
         s = (LAB / "scope.yaml").read_text().replace("risk: [workspace]", scope)
         pathlib.Path(tmp, "scope.yaml").write_text(s)
