@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -110,7 +111,7 @@ var (
 	placeholder      = regexp.MustCompile(`\{[a-z_]*\}`)
 	envPattern       = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
 	addressPattern   = regexp.MustCompile(`\b[0-9]{1,3}(\.[0-9]{1,3}){3}\b`)
-	urlPattern       = regexp.MustCompile(`(?i)\b(?:https?|ftp|tcp|udp|ssh|stratum\+tcp)://([^/\s:'"]+)`)
+	urlPattern       = regexp.MustCompile(`(?i)\b(?:https?|ftp|tcp|udp|ssh|stratum\+tcp)://([^/\s'"?#]+)`)
 	devTCPPattern    = regexp.MustCompile(`/dev/(?:tcp|udp)/([^/\s'"]+)`)
 )
 
@@ -231,7 +232,7 @@ func (d *Drill) checkVariant(kind string, v Variant, seen map[string]bool) []err
 			bad("%v", err)
 		}
 	}
-	for _, a := range slices.Concat(v.Run, v.Env, slices.Concat(v.Prepare...)) {
+	for i, a := range slices.Concat(v.Run, v.Env, slices.Concat(v.Prepare...)) {
 		if strings.ContainsRune(a, 0) {
 			bad("NUL byte in %q", a)
 		}
@@ -241,10 +242,12 @@ func (d *Drill) checkVariant(kind string, v Variant, seen map[string]bool) []err
 			}
 		}
 		for _, h := range hosts(a) {
-			if h == metadataAddress && goesToLoopback(v.Run) {
-				continue
-			}
-			if !isLoopback(h) {
+			switch {
+			case isLoopback(h):
+			case h == metadataAddress && i < len(v.Run) && goesToLoopback(v):
+			case h == metadataAddress:
+				bad("%q names the address %s, where clouds serve credentials. Only this may name it: curl -q --proxy http://127.0.0.1:9, with simple options and no env", a, h)
+			default:
 				bad("%q names the address %s. Drills may only use the loopback address", a, h)
 			}
 		}
@@ -268,35 +271,77 @@ func checkPrepare(op []string) error {
 }
 
 // metadataAddress is where clouds serve credentials. Rules look for it, so a
-// drill may name it if curl is told to connect to the loopback address instead.
+// drill may name it if curl can only connect to the loopback address instead.
 const metadataAddress = "169.254.169.254"
 
-func goesToLoopback(run []string) bool {
-	if len(run) == 0 || path.Base(run[0]) != "curl" {
+// The options that curl may have next to that address, besides the first two.
+// It is a list of what is allowed, because many options can undo the detour, and
+// new versions bring new ones.
+var (
+	quietFlags  = regexp.MustCompile(`^-[sSfv]+$`)
+	valueOption = map[string]*regexp.Regexp{
+		"-m": number, "--max-time": number, "--connect-timeout": number,
+		"-X": word, "--request": word,
+		"-H": header, "--header": header,
+	}
+	number = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
+	word   = regexp.MustCompile(`^[A-Z]+$`)
+	header = regexp.MustCompile(`^[A-Za-z0-9-]+:`)
+)
+
+// goesToLoopback accepts "curl -q --connect-to ::127.0.0.1:9 ..." and
+// "curl -q --proxy http://127.0.0.1:9 ...". With -q in the first place, curl
+// ignores its settings files. The environment can undo the detour too, so there
+// must be none.
+func goesToLoopback(v Variant) bool {
+	run := v.Run
+	if len(run) < 5 || run[0] != "curl" && run[0] != "/usr/bin/curl" || run[1] != "-q" || len(v.Env) > 0 {
 		return false
 	}
-	for i, a := range run[:len(run)-1] {
-		if a == "--connect-to" && run[i+1] == "::127.0.0.1:9" {
-			return true
+	detour := false
+	for i := 2; i < len(run); i++ {
+		a, next := run[i], ""
+		if i+1 < len(run) {
+			next = run[i+1]
 		}
-		if a == "--proxy" && run[i+1] == "http://127.0.0.1:9" {
-			return true
+		switch {
+		case a == "--connect-to" && next == "::127.0.0.1:9", a == "--proxy" && next == "http://127.0.0.1:9":
+			detour = true
+			i++
+		case valueOption[a] != nil && valueOption[a].MatchString(next):
+			i++
+		case quietFlags.MatchString(a), strings.HasPrefix(a, "http://"), strings.HasPrefix(a, "https://"):
+		default:
+			return false
 		}
 	}
-	return false
+	return detour
 }
 
 func hosts(s string) []string {
 	out := addressPattern.FindAllString(s, -1)
 	for _, re := range []*regexp.Regexp{urlPattern, devTCPPattern} {
 		for _, m := range re.FindAllStringSubmatch(s, -1) {
-			out = append(out, m[1])
+			out = append(out, hostOf(m[1]))
 		}
 	}
 	return out
 }
 
-func isLoopback(h string) bool { return h == "localhost" || strings.HasPrefix(h, "127.") }
+// hostOf takes away what can stand around the host: a name with a password, a
+// port, and signs of a shell.
+func hostOf(authority string) string {
+	h := authority[strings.LastIndexByte(authority, '@')+1:]
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	return strings.TrimRight(h, ";)|&`")
+}
+
+func isLoopback(h string) bool {
+	ip := net.ParseIP(h)
+	return h == "localhost" || ip != nil && ip.IsLoopback()
+}
 
 // CheckCreate reports whether a file may be created outside the workspace.
 func CheckCreate(p, token string) error {
