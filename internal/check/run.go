@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -57,6 +58,8 @@ type Result struct {
 	// Programs lists what the machine's own log saw starting. A program that is
 	// not installed is missing here, although the shell around it ran.
 	Programs []string `json:"programs,omitempty"`
+	// Fixes are changes of the rule that would help. None has been made.
+	Fixes []siem.Fix `json:"fixes,omitempty"`
 }
 
 // Status is the answer in one word.
@@ -378,6 +381,67 @@ func (r *Runner) watch(ctx context.Context, all []*attempt, s *session) {
 		}
 	}
 	r.judgeLookalikes(as)
+	r.suggest(ctx, as, rules)
+}
+
+// suggestTime limits the search for a fix of one missed test.
+const suggestTime = 2 * time.Minute
+
+// suggest looks for a change of the rule after each miss that is its fault.
+func (r *Runner) suggest(ctx context.Context, as []*attempt, rules map[string]*siem.Rule) {
+	for _, a := range as {
+		rule := rules[a.Rule]
+		if a.Status != StatusMissed || a.Lookalike || rule == nil {
+			continue
+		}
+		switch a.Diagnosis.Cause {
+		case OnTime:
+			if f, ok := lookback(a, rule); ok {
+				a.Fixes = []siem.Fix{f}
+			}
+			continue
+		case Parsed, RuleReady, Matched:
+		default:
+			continue
+		}
+		fixer, ok := r.SIEM.(siem.Fixer)
+		if !ok {
+			continue
+		}
+		var others []siem.Named
+		for _, b := range as {
+			if b.Lookalike && b.Drill == a.Drill && b.ran() {
+				others = append(others, siem.Named{Name: b.Variant, Attempt: b.forRule()})
+			}
+		}
+		ctx, cancel := context.WithTimeout(ctx, suggestTime)
+		fixes, err := fixer.Fix(ctx, rule, a.forRule(), others)
+		cancel()
+		a.Fixes = fixes
+		if err != nil {
+			r.Log("%s: no change of the rule could be worked out for %s: %v", a.Target, a.Drill, err)
+		}
+	}
+}
+
+func (a *attempt) forRule() siem.Attempt {
+	return siem.Attempt{Token: a.token, Started: a.Attempt.Started, Events: a.events, HostLog: a.log}
+}
+
+// lookback proposes a longer look back for a rule that events reach too late.
+func lookback(a *attempt, rule *siem.Rule) (siem.Fix, bool) {
+	var late time.Duration
+	for _, e := range a.events {
+		if l, ok := e.Late(); ok {
+			late = max(late, l)
+		}
+	}
+	if rule.Lookback == 0 || late <= rule.Lookback {
+		return siem.Fix{}, false
+	}
+	minutes := func(d time.Duration) string { return fmt.Sprintf("now-%dm", int(math.Ceil(d.Minutes()))) }
+	return siem.Fix{Title: "Let the rule look back further, because the events arrive late.", Before: "from: " + minutes(rule.Lookback), After: "from: " + minutes(late+rule.Lookback),
+		Note: "This is calculated from the delay of this one test. It is better to find out why the events are late"}, true
 }
 
 func ranFinding(r *agent.Result) Finding {
@@ -548,7 +612,7 @@ func onTime(a *attempt, rule *siem.Rule, ahead time.Duration) Finding {
 
 // match asks the SIEM whether the rule would fire for the event.
 func (r *Runner) match(ctx context.Context, a *attempt, rule *siem.Rule) {
-	m, err := r.SIEM.Match(ctx, rule, siem.Attempt{Token: a.token, Started: a.Attempt.Started, Events: a.events, HostLog: a.log})
+	m, err := r.SIEM.Match(ctx, rule, a.forRule())
 	switch {
 	case err != nil:
 		a.Chain[Matched] = Finding{Unknown, err.Error()}

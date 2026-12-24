@@ -1,0 +1,20 @@
+[
+ {
+  "situation": "another rule takes the event",
+  "variant": "plain",
+  "tested": false,
+  "proposal": "new rule 100900",
+  "after": [
+   "detected"
+  ]
+ },
+ {
+  "situation": "another rule takes the event",
+  "variant": "reordered",
+  "tested": false,
+  "proposal": "new rule 100900",
+  "after": [
+   "detected"
+  ]
+ }
+]

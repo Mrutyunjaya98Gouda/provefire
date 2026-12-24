@@ -353,7 +353,18 @@ func (e *Elastic) preview(ctx context.Context, raw map[string]any, a Attempt) (b
 			last = ev.Time
 		}
 	}
-	span := int(last.Sub(first).Seconds()) + 120
+	id, err := e.startPreview(ctx, raw, last.Sub(first)+2*time.Minute, last.Add(time.Minute))
+	if err != nil {
+		return false, err
+	}
+	docs, err := e.search(ctx, ".preview.alerts-security.alerts-"+e.space, []string{a.Token},
+		map[string]any{"term": map[string]any{"kibana.alert.rule.uuid": id}})
+	return len(docs[a.Token]) > 0, err
+}
+
+// startPreview lets Elastic run a rule once over a span of time, and returns the
+// id of the result.
+func (e *Elastic) startPreview(ctx context.Context, raw map[string]any, span time.Duration, end time.Time) (string, error) {
 	body := clone(raw)
 	for _, k := range notForPreview {
 		delete(body, k)
@@ -364,11 +375,11 @@ func (e *Elastic) preview(ctx context.Context, raw map[string]any, a Attempt) (b
 			delete(body, k)
 		}
 	}
-	body["interval"] = strconv.Itoa(span) + "s"
-	body["from"] = "now-" + strconv.Itoa(span) + "s"
+	body["interval"] = strconv.Itoa(int(span.Seconds())) + "s"
+	body["from"] = "now-" + strconv.Itoa(int(span.Seconds())) + "s"
 	body["to"] = "now"
 	body["invocationCount"] = 1
-	body["timeframeEnd"] = last.Add(time.Minute).UTC().Format(time.RFC3339)
+	body["timeframeEnd"] = end.UTC().Format(time.RFC3339)
 	var res struct {
 		PreviewID string `json:"previewId"`
 		IsAborted bool   `json:"isAborted"`
@@ -377,20 +388,18 @@ func (e *Elastic) preview(ctx context.Context, raw map[string]any, a Attempt) (b
 		} `json:"logs"`
 	}
 	if err := e.kb.call(ctx, http.MethodPost, "/api/detection_engine/rules/preview", body, &res); err != nil {
-		return false, err
+		return "", err
 	}
 	for _, l := range res.Logs {
 		if len(l.Errors) > 0 {
 			b, _ := json.Marshal(l.Errors)
-			return false, fmt.Errorf("the rule failed in a preview: %.300s", b)
+			return "", fmt.Errorf("the rule failed in a preview: %.300s", b)
 		}
 	}
 	if res.IsAborted || res.PreviewID == "" {
-		return false, errors.New("the rule preview did not finish")
+		return "", errors.New("the rule preview did not finish")
 	}
-	docs, err := e.search(ctx, ".preview.alerts-security.alerts-"+e.space, []string{a.Token},
-		map[string]any{"term": map[string]any{"kibana.alert.rule.uuid": res.PreviewID}})
-	return len(docs[a.Token]) > 0, err
+	return res.PreviewID, nil
 }
 
 var (

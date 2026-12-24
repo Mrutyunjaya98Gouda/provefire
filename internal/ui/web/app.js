@@ -179,6 +179,21 @@ function evidence(r) {
   if (r.known_gap) parts.push("Accepted for now: " + r.known_gap);
   return parts.filter(Boolean).map((x) => cap(x).replace(/\.$/, "")).join(". ");
 }
+// fixes shows changes of the rule. ProveFire makes none of them itself.
+function fixes(r) {
+  if (!(r.fixes || []).length) return null;
+  return [h("h2", null, r.fixes.some((f) => f.tested) ? "A change that would help" : "A change that could help"), r.fixes.map((f) => {
+    const b = h("button.quiet", { type: "button" }, "Copy the new version");
+    b.addEventListener("click", () => copy(visible(f.after), b));
+    return h(".fix.stack", null, h(".row", null, h("span.badge." + (f.tested ? "yes" : "ask"), null, f.tested ? "Tested, it works" : "Not tested")), h("p", null, h("strong", null, f.title)),
+      f.before && h("details", null, h("summary", null, "The rule now"), h("pre", null, f.before)), f.after && [h("pre", null, f.after), h(".row", null, b)],
+      f.wrong?.length > 0 && h(".alert", null, h("p", null, "Careful: with this change, the alarm would also go off for everyday actions: " + f.wrong.join(", "))),
+      h("ul.plain", null, f.tested && h("li", null, `${systemName()} tried the changed rule on the recorded test. Your real rule is still the same.`),
+        f.quiet?.length > 0 && h("li", null, "The alarm stays quiet for these everyday actions: " + f.quiet.join(", ")),
+        f.extra != null && h("li", null, f.extra === 0 ? "In the last 24 hours it would have raised no other alarm." : `In the last 24 hours it would have raised ${f.extra}${f.many ? " or more" : ""} more ${f.extra === 1 ? "alarm" : "alarms"}, with those of this test.`),
+        f.note && h("li", null, f.note + ".")));
+  }), h("p.muted", null, "ProveFire never changes your alarm system. Ask the person who looks after the rules to make the change, then test this alarm again.")];
+}
 const isAttack = (r) => !r.lookalike;
 const good = (r) => r.status === "detected" || r.status === "quiet";
 const dirty = (r) => r.attempt && r.attempt.cleanup && !r.attempt.cleanup.ok;
@@ -255,7 +270,7 @@ function message(r, rep) {
     `Result: ${labelFor(r.status)}. ${what}.`,
     evidence(r) && `What ProveFire saw: ${evidence(r)}.`,
     `Alarm rule: ${r.rule}`, "",
-    todo && "Next step: " + todo, "", "Thank you"].filter((x) => typeof x === "string").map(visible).join("\n").replace(/\n{3,}/g, "\n\n");
+    todo && "Next step: " + todo, ...(r.fixes || []).slice(0, 1).flatMap((f) => ["", (f.tested ? "This change worked when ProveFire tested it: " : "A proposal, not tested: ") + f.title, f.after || ""]), "", "Thank you"].filter((x) => typeof x === "string").map(visible).join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 // ---- pages ------------------------------------------------------------------
@@ -318,7 +333,7 @@ async function results(name) {
       bad.length ? h("ul.todo", null, bad.map(([r, k]) => {
         const [what, text, todo] = meaning(r), b = h("button.quiet", { type: "button" }, "Copy a message for IT");
         b.addEventListener("click", () => copy(message(r, rep), b));
-        return h("li", null, h("h3", null, labelOf(r) + " on " + r.target), h("p", null, h("strong", null, what + ". "), text), r.status === "inconclusive" && evidence(r) && h("p", null, "Reason: " + evidence(r) + "."), h("p", null, todo), h(".row", null, b, link(`run/${run.name}/${k}`, "", "See the details")));
+        return h("li", null, h("h3", null, labelOf(r) + " on " + r.target), h("p", null, h("strong", null, what + ". "), text), r.status === "inconclusive" && evidence(r) && h("p", null, "Reason: " + evidence(r) + "."), h("p", null, todo), h(".row", null, b, link(`run/${run.name}/${k}`, "", r.fixes?.some((f) => f.tested) ? "See a tested change of the rule" : "See the details")));
       })) : h("p", null, !allTested(rep) ? "Remove the reason above, then run the check again." : "Alarms can break silently, for example after an update. Run the check again regularly.")),
     h("aside.stack", null,
       before && h(".side.stack.tight", null, h("h2", null, "Since the run before"),
@@ -345,7 +360,7 @@ async function alarm(name, k) {
     h(".big", null, track(r), h(".cols", { "aria-hidden": "true" }, STATIONS.map(([x]) => h("span", null, x))))),
   body(h(".split", null, h(".stack", null, h("h2", null, what), h("p", null, text),
     evidence(r) && h(".alert.plain", null, h("h3", null, "What ProveFire saw"), h("p", null, evidence(r) + ".")),
-    todo && [h("h2", null, "What to do"), h("p", null, todo), h("h3", null, "A message for your IT team"), h("pre", null, msg), h(".row", null, copyButton, S.ready && link("check/" + r.drill, ".btn.quiet", "Test this alarm again"))],
+    todo && [h("h2", null, "What to do"), h("p", null, todo), fixes(r), h("h3", null, "A message for your IT team"), h("pre", null, msg), h(".row", null, copyButton, S.ready && link("check/" + r.drill, ".btn.quiet", "Test this alarm again"))],
     h("details", null, h("summary", null, "Technical details"), h(".scroll", null, h("table", null, h("thead", null, h("tr", null, h("th", null, "Step"), h("th", null, "Answer"), h("th", null, "What was seen"))),
       h("tbody", null, Object.keys(STEPS).map((s) => { const f = (r.chain || {})[s] || {}; return h("tr", null, h("td", null, STEPS[s], h("br"), h("code", null, s)), h("td", null, { ok: "Yes", broken: "No" }[f.state] || "Not known"), h("td", null, f.detail || "")); })))),
     h("p", null, "Rule: ", h("code", null, r.rule)), r.attempt && h("p", null, "Command: ", h("code", null, r.attempt.command.join(" "))), h("p", null, "Techniques: " + (r.techniques || []).join(", ")))),

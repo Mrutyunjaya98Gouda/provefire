@@ -32,14 +32,14 @@ function result(target, id, status, o = {}) {
   });
   if (o.cause === "matched") chain["rule-ready"] = { state: "ok" };
   chain.delivered = { state: "unknown", detail: "no place of delivery is set" };
-  return { target, drill: id, name: t.title, techniques: TECHNIQUES[id], variant: o.lookalike ? "everyday" : "original", lookalike: o.lookalike, rule: t.rule, status, seconds_to_alert: o.seconds, chain, programs: o.programs,
+  return { target, drill: id, name: t.title, techniques: TECHNIQUES[id], variant: o.lookalike ? "everyday" : "original", lookalike: o.lookalike, rule: t.rule, status, seconds_to_alert: o.seconds, chain, programs: o.programs, fixes: o.fixes,
     diagnosis: o.lookalike ? undefined : { verdict: status, cause: o.cause }, attempt: { command: t.command.split("\n"), exit: 0, cleanup: { ok: true } } };
 }
 const today = () => [
   result(FRONT, "accounts", "detected", { seconds: 38 }),
   result(FRONT, "passwords", "detected", { seconds: 41 }),
   result(FRONT, "drivers", "detected", { seconds: 36 }),
-  result(FRONT, "connections", "missed", { cause: "matched", detail: "the query does not match the event", programs: ["/usr/bin/dash", "/usr/bin/lsof"] }),
+  result(FRONT, "connections", "missed", { cause: "matched", detail: "the query does not match the event", programs: ["/usr/bin/dash", "/usr/bin/lsof"], fixes: [{ title: 'Let the rule also accept process.name: "lsof".', before: 'process.name: "ss" and event.type: "start"', after: '(process.name: "ss" or process.name: "lsof") and event.type: "start"', tested: true, extra: 2 }] }),
   result(FILES, "accounts", "detected", { seconds: 44 }),
   result(FILES, "name", "missed", { cause: "recorded", detail: "nothing in the machine's own log" }),
   result(FILES, "services", "inconclusive", { unsure: "shipped", detail: "elasticsearch searched only a part of logs-*" }),

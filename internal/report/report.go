@@ -14,11 +14,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/siem"
 )
 
 // Formats maps a name to its writer.
@@ -87,6 +89,13 @@ func Reason(r check.Result) string {
 	if r.Note != "" {
 		parts = append(parts, r.Note)
 	}
+	for _, f := range r.Fixes {
+		word := "a proposal, not tested: "
+		if f.Tested {
+			word = "a change that worked when it was tested: "
+		}
+		parts = append(parts, word+strings.TrimSuffix(f.Title, "."))
+	}
 	if r.KnownGap != "" {
 		parts = append(parts, "known gap: "+r.KnownGap)
 	}
@@ -94,6 +103,28 @@ func Reason(r check.Result) string {
 		parts = append(parts, "CLEANUP FAILED: "+strings.Join(r.Attempt.Cleanup.Left, ", "))
 	}
 	return Clean(strings.Join(parts, "; "))
+}
+
+// Effects says what a proposed change would do besides its purpose.
+func Effects(f siem.Fix) []string {
+	var out []string
+	if len(f.Wrong) > 0 {
+		out = append(out, "Careful: it would also raise an alarm for these everyday actions: "+strings.Join(f.Wrong, ", "))
+	}
+	if len(f.Quiet) > 0 {
+		out = append(out, "It stays quiet for these everyday actions: "+strings.Join(f.Quiet, ", "))
+	}
+	if f.Extra != nil {
+		n := strconv.Itoa(*f.Extra)
+		if f.Many {
+			n += " or more"
+		}
+		out = append(out, "In the last 24 hours it would have raised "+n+" more alarms, with those of this test")
+	}
+	if f.Note != "" {
+		out = append(out, "Note: "+f.Note)
+	}
+	return out
 }
 
 func steps(s []check.Step) string {
@@ -138,6 +169,16 @@ func Text(w io.Writer, rep *check.Report) error {
 		fmt.Fprintf(&b, "  %-12s  %s %s/%s, rule %s\n", r.Status, Clean(r.Target), Clean(r.Drill), Clean(r.Variant), Clean(r.Rule))
 		if why := Reason(r); why != "" {
 			fmt.Fprintf(&b, "                %s\n", why)
+		}
+		for _, f := range r.Fixes {
+			for _, l := range strings.Split(f.After, "\n") {
+				if l != "" {
+					fmt.Fprintf(&b, "                | %s\n", Clean(l))
+				}
+			}
+			for _, x := range Effects(f) {
+				fmt.Fprintf(&b, "                  %s\n", Clean(x))
+			}
 		}
 	}
 	fmt.Fprintf(&b, "\n%s\n", summary(rep))
@@ -233,7 +274,14 @@ func Markdown(w io.Writer, rep *check.Report) error {
 var page string
 
 var pageTemplate = template.Must(template.New("report").Funcs(template.FuncMap{
-	"reason": Reason, "clean": Clean,
+	"reason": Reason, "clean": Clean, "effects": Effects,
+	"lines": func(s string) string {
+		l := strings.Split(s, "\n")
+		for i := range l {
+			l[i] = Clean(l[i])
+		}
+		return strings.Join(l, "\n")
+	},
 	"state": func(r check.Result, s check.Step) check.Finding {
 		if f, ok := r.Chain[s]; ok {
 			return f
