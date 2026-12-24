@@ -2,7 +2,7 @@
 
 Read on 23 December 2026 from public pages. None of these tools was installed or measured for this page. "Not stated" means that the page that was read does not say it, not that the tool cannot do it.
 
-**ProveFire is not finished.** It has no simulated attacks yet. What its row says about alerts was [tested](../README.md#evidence) with Elastic and Wazuh, using placeholder commands.
+**ProveFire is not finished.** It has no simulated attacks of its own, and none has been run. What its row says about alerts was [tested](../README.md#evidence) with Elastic and Wazuh, using placeholder commands.
 
 | Tool | Runs attacks | Checks the alert | Says why an alert is missing | Limits |
 |---|---|---|---|---|
@@ -14,7 +14,7 @@ Read on 23 December 2026 from public pages. None of these tools was installed or
 | [detection-validation-pipeline](https://github.com/matt869/detection-validation-pipeline) | Replays by default, live behind a gate | Yes: Splunk, Elastic, OpenSearch, Sentinel | Three states: detected, visible, blind | 11 commits, no release |
 | [Picus](https://www.picussecurity.com/platform/detection-rule-validation) (commercial) | Yes | Yes: Splunk, Sentinel, QRadar | Reports broken log sources and rules that do not run | Paid product |
 | [Cymulate](https://cymulate.com/uploaded-files/2026/05/Detection-Engineering-2026.pdf) (commercial) | Yes | Yes | Suggests rules. Causes not described | Paid product |
-| ProveFire | **Not yet**, placeholders only, on Linux | Yes: Elastic, Wazuh, files of JSON lines | Nine steps, the first broken one is named | Unfinished. No Windows, no cloud, no web interface |
+| ProveFire | **Not yet.** Converts single Linux tests from Atomic Red Team | Yes: Elastic, Wazuh, files of JSON lines | Nine steps, the first broken one is named | Unfinished. No Windows, no cloud, no web interface |
 
 ## Where the others are stronger
 

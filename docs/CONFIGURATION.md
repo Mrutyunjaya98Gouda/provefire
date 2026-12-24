@@ -79,6 +79,16 @@ Give ProveFire its own account. For Elastic it reads events, alerts and rules, a
 
 See [`lab/placeholder/marker.yaml`](../lab/placeholder/marker.yaml). `{work}` is the private folder of the attempt and `{token}` its token.
 
+## Tests from Atomic Red Team
+
+```sh
+git clone --depth 1 https://github.com/redcanaryco/atomic-red-team
+provefire import-atomic atomic-red-team/atomics my-drills 486e88ea-4f56-470f-9b57-3f4d73f39133
+provefire lint my-drills
+```
+
+This writes one drill file for each GUID and runs nothing. Read the command in the file. To approve it, add the sha256 that `lint` prints to `drills` in the scope. If the file changes later, the approval no longer counts. A test is refused if it is not for Linux, or needs root, preparation, files of the library or a cleanup of its own. Atomic Red Team has its own licence (MIT) and is not part of ProveFire.
+
 ## If something is wrong
 
 | You see | Look at |

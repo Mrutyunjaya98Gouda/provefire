@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/agent"
+	"github.com/Mrutyunjaya98Gouda/provefire/internal/atomic"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/check"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/drill"
 	"github.com/Mrutyunjaya98Gouda/provefire/internal/report"
@@ -27,6 +28,7 @@ import (
 const usage = `ProveFire checks whether your security alerts really go off.
 
   provefire lint PATH...               check drill files and print their sha256
+  provefire import-atomic ATOMICS OUT GUID...   make drills from Atomic Red Team, run nothing
   provefire doctor SUITE               check permission, SIEM and rules, run nothing
   provefire plan SUITE                 show every command, run nothing
   provefire run [options] SUITE        run the drills and check the alerts
@@ -61,6 +63,7 @@ func Main(e Env) int {
 	defer stop()
 	commands := map[string]func(context.Context, []string) (int, error){
 		"lint": e.lint, "doctor": e.doctor, "plan": e.plan, "run": e.run, "diff": e.diff, "cleanup": e.cleanup, "agent": e.agent,
+		"import-atomic": e.importAtomic,
 		"version": func(context.Context, []string) (int, error) {
 			_, err := fmt.Fprintln(e.Out, e.Version)
 			return 0, err
@@ -106,6 +109,42 @@ func (e Env) lint(_ context.Context, args []string) (int, error) {
 		}
 	}
 	return 0, nil
+}
+
+func (e Env) importAtomic(_ context.Context, args []string) (int, error) {
+	if len(args) < 3 {
+		return check.ExitUsage, errors.New("import-atomic needs the atomics folder, a folder for the drills, and at least one GUID")
+	}
+	tests, err := atomic.Find(args[0], args[2:])
+	if err != nil {
+		return check.ExitUsage, err
+	}
+	code := 0
+	for _, t := range tests {
+		b, err := t.Drill()
+		if err != nil {
+			code = check.ExitGaps
+			fmt.Fprintf(e.Out, "refused   %s %q: %s\n", t.GUID, t.Name, strings.ReplaceAll(err.Error(), "\n", "; "))
+			continue
+		}
+		d, err := drill.Parse(b)
+		if err != nil {
+			return check.ExitUsage, err
+		}
+		p := filepath.Join(args[1], d.ID+".yaml")
+		// An existing file may be approved already, so it is never replaced.
+		f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err != nil {
+			return check.ExitUsage, err
+		}
+		_, err = f.Write(b)
+		if err := errors.Join(err, f.Close()); err != nil {
+			return check.ExitUsage, err
+		}
+		fmt.Fprintf(e.Out, "written   %s\n", p)
+	}
+	fmt.Fprintln(e.Out, "Nothing ran. Read each file, then add its sha256 from \"provefire lint\" to the scope to approve it.")
+	return code, nil
 }
 
 func (e Env) load(path string) (*check.Runner, error) {

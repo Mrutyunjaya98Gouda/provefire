@@ -4,7 +4,7 @@
 
 | Gate | State | Evidence, or what is missing |
 |---|---|---|
-| 1. Function | Open | No simulated attacks. The rest works with placeholders |
+| 1. Function | Open | Tests from Atomic Red Team can be converted, none has been run. The rest works with placeholders |
 | 2. Security | Open | [Threat model](../SECURITY.md) with tests. No review by a second person |
 | 3. Safe defaults | Passed | Opens no port, needs a scope, secrets only from the environment |
 | 4. Tests | Open | Unit, failure and end-to-end tests, `lab/`. Branch coverage was not measured. Only the drill parser is fuzzed |

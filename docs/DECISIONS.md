@@ -7,4 +7,5 @@
 5. **Only an event that arrived proves the step before it.** The first version took any later success as proof. The Wazuh lab showed that this hides a stopped collector, because Wazuh's rule test uses the machine's own log.
 6. **The agent runs under the connection.** If the connection ends, the agent cleans up and exits. There is no service to maintain on the tested machine.
 7. **No way to skip the certificate check.** Self-signed servers can be pinned.
-8. **No attack library yet.** The owner decides where the attacks come from.
+8. **Attacks come from Atomic Red Team, and each one is approved.** The owner decided this on 24 December 2026. ProveFire holds no copy of the library. It converts single tests from the user's copy, and the approval is bound to the exact text.
+9. **Tests with their own cleanup are refused.** After a crash, ProveFire would have to run a stored command to undo them, and could not check the result.

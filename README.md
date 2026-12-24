@@ -2,7 +2,7 @@
 
 ProveFire checks whether your security alerts really go off. It runs a harmless simulated attack on a machine that you may test, waits for the alert, and if none comes, names the step where it was lost.
 
-> **Unfinished, not released.** The program works from end to end, but it has **no simulated attacks yet**. Everything below was tested with placeholder commands that only write a marker file. There has been no independent security review.
+> **Unfinished, not released.** The program works from end to end, but it has **no simulated attacks of its own**. It can turn tests from [Atomic Red Team](https://github.com/redcanaryco/atomic-red-team) into drills, and none of those has been run yet. Everything below was tested with placeholder commands that only write a marker file. There has been no independent security review.
 
 ```
 missed        this-machine placeholder-marker/plain, rule pf-ok
@@ -59,11 +59,13 @@ provefire run -o json=today.json -o html=today.html suite.yaml
 provefire diff yesterday.json today.json
 ```
 
+To use tests from your own copy of Atomic Red Team, see [Configuration](docs/CONFIGURATION.md#tests-from-atomic-red-team).
+
 Exit codes: 0 as expected, 1 missed alerts or false alarms, 2 wrong use, 3 without an answer, 4 a cleanup failed.
 
 ## What it does not do
 
-- It has no attacks of its own yet.
+- It has no attacks of its own. From Atomic Red Team it only takes Linux tests that need no root, no preparation and no cleanup.
 - It tests Linux machines only.
 - It does not read Splunk, Microsoft Sentinel or OpenSearch. Falco and others work only as a file of JSON lines, and that was tested with a made-up file.
 - It cannot trace rules that count or combine events (threshold, EQL sequences, ES|QL). It says so instead of guessing.
