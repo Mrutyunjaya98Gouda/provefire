@@ -1,0 +1,48 @@
+who ours {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+who rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+who rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    propose 2001 10 [('process.executable', 'is', '/usr/bin/who'), ('process.args', 'is', '-q')]
+    propose 2002 10 [('process.executable', 'is', '/usr/bin/who'), ('process.args', 'is', '-b')]
+id ours {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+id rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+id rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    propose 2001 10 [('process.executable', 'is', '/usr/bin/id'), ('process.args', 'is', '-u')]
+    propose 2002 10 [('process.executable', 'is', '/usr/bin/id'), ('process.args', 'is', '-un')]
+systemctl ours {'noise': 20, 'later': 0, 'of': 20, 'given_lost': [], 'held_lost': []}
+systemctl rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+systemctl rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    propose 2001 10 [('process.executable', 'is', '/usr/bin/systemctl'), ('process.args', 'is', 'is-active'), ('process.args', 'starts', 'app1')]
+    propose 2001 10 [('process.executable', 'is', '/usr/bin/systemctl'), ('process.args', 'is', 'show'), ('process.args', 'is', '-p'), ('process.args', 'is', 'MainPID'), ('process.args', 'starts', 'app1')]
+uname ours {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+uname rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+uname rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    propose 2002 10 [('process.executable', 'is', '/usr/bin/uname'), ('process.args', 'is', '-r')]
+    propose 2001 10 [('process.executable', 'is', '/usr/bin/uname'), ('process.args', 'is', '-n')]
+find ours {'noise': 20, 'later': 10, 'of': 20, 'given_lost': [], 'held_lost': []}
+find rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+find rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    propose 2002 10 [('process.executable', 'is', '/usr/bin/find'), ('process.args', 'starts', '/opt/build/job-1'), ('process.args', 'is', '-name'), ('process.args', 'is', '*.o'), ('process.args', 'is', '-mtime')]
+    propose 2001 10 [('process.executable', 'is', '/usr/bin/find'), ('process.args', 'is', '/usr/bin'), ('process.args', 'is', '-maxdepth'), ('process.args', 'is', '0'), ('process.args', 'is', '-newer'), ('process.args', 'is', '/opt/mon/stamp')]
+findmnt ours {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+findmnt rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+findmnt rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    propose 2001 20 [('process.executable', 'is', '/usr/bin/findmnt'), ('process.args', 'is', '-n'), ('process.args', 'is', '-o'), ('process.args', 'is', 'SOURCE'), ('process.args', 'starts', '/data')]
+base64 ours {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+base64 rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+base64 rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    propose 2002 20 [('process.executable', 'is', '/usr/bin/base64'), ('process.args', 'is', '-d'), ('process.args', 'starts', '/opt/build/cfg-')]
+hostname ours {'noise': 10, 'later': 10, 'of': 20, 'given_lost': [], 'held_lost': []}
+hostname rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': ['486e88ea as svcmon', '486e88ea as svcbuild', '53b03a54 as svcmon', '53b03a54 as svcbuild']}
+hostname rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    REFUSED 2001 10 [('process.executable', 'is', '/usr/bin/hostname')]
+    propose 2002 10 [('process.executable', 'is', '/usr/bin/hostname'), ('process.args', 'is', '-f')]
+ss ours {'noise': 20, 'later': 10, 'of': 20, 'given_lost': [], 'held_lost': []}
+ss rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+ss rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    propose 2001 10 [('process.executable', 'is', '/usr/bin/ss'), ('process.args', 'is', '-ltn')]
+    propose 2001 10 [('process.executable', 'is', '/usr/bin/ss'), ('process.args', 'is', '-tn'), ('process.args', 'is', 'sport'), ('process.args', 'is', '='), ('process.args', 'starts', ':801')]
+login.defs ours {'noise': 10, 'later': 10, 'of': 20, 'given_lost': [], 'held_lost': []}
+login.defs rsigma-all {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+login.defs rsigma-slim {'noise': 20, 'later': 20, 'of': 20, 'given_lost': [], 'held_lost': []}
+    propose 2002 10 [('process.executable', 'is', '/usr/bin/grep'), ('process.args', 'is', '-E'), ('process.args', 'is', '^UID_MIN'), ('process.args', 'is', '/etc/login.defs')]
+    REFUSED 2001 10 [('process.executable', 'is', '/usr/bin/cat'), ('process.args', 'is', '/etc/login.defs')]

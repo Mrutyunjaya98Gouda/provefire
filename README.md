@@ -174,4 +174,4 @@ Exit codes: 0 as expected, 1 missed alerts, false alarms or blind spots, 2 wrong
 - "Blind spots" tries four kinds of activity, not all that exist, once, and as one account. Many audit rules cover only some accounts, folders or login sessions, so "watching" does not mean that the same activity of a service or of another person is seen. It does not find a sensor that was changed to lie, or an attacker who controls the machine. Such a person could also change the answers of ProveFire there.
 - It cannot stop a drill that you wrote and approved yourself from doing harm. See [SECURITY.md](SECURITY.md).
 
-[Plan](docs/PLAN.md) · [Comparison](docs/COMPARISON.md) · [Decisions](docs/DECISIONS.md) · [Readiness](docs/READINESS.md) · Apache License 2.0
+[Plan](docs/PLAN.md) · [Next version](docs/PLAN-0.5.md) · [Comparison](docs/COMPARISON.md) · [Decisions](docs/DECISIONS.md) · [Readiness](docs/READINESS.md) · Apache License 2.0
