@@ -7,7 +7,7 @@ State of 26 December 2026. **This is a plan. Nothing in it exists yet.** Two ide
 | Will the evidence still be there? | 11 of 12 situations right, once 12, in nine rounds. The best other way got 9. One round had a wrong "kept", explained below | **Build it** |
 | Quiet noisy alerts safely | Removed 140 of 200 later false alarms. The free tool rsigma removed all 200 | **Drop it**, see [the end](#checked-and-not-built) |
 
-The marks, scripts and answers are in [`checks-0.5/`](checks-0.5). The scripts there are a record of the check, not part of the program.
+The marks and all answers are in [`checks-0.5/`](checks-0.5). The scripts were written to be thrown away and are not published here, so nobody outside can repeat these numbers yet. Step 2 of the plan makes a proper lab script of the first one.
 
 ## The problem
 
@@ -46,7 +46,7 @@ So the method is known. What was not found is a free tool that does it. The sear
 
 ## The check
 
-[Real Elasticsearch 9.2.3](checks-0.5/evidence.py), events dated back by up to 60 days, and 12 situations: nothing broken, a policy of 7 days, old indices removed although the policy says 90, one machine removed, one kind removed, a wrong clock, a hole, command lines stripped, closed indices, a new machine, nine of ten events thinned out, a quiet day. The right answer came from up to 200 ordinary events around day 30, which the ways under test did not know about.
+Real Elasticsearch 9.2.3 ([answers](checks-0.5/evidence-results.json)), events dated back by up to 60 days, and 12 situations: nothing broken, a policy of 7 days, old indices removed although the policy says 90, one machine removed, one kind removed, a wrong clock, a hole, command lines stripped, closed indices, a new machine, nine of ten events thinned out, a quiet day. The right answer came from up to 200 ordinary events around day 30, which the ways under test did not know about.
 
 | Way | Right, of 12 |
 |---|---|
@@ -215,7 +215,7 @@ Real ageing. The lab dates events back, which is not the same. Before the words 
 
 **"Quiet noisy alerts safely"** was to suggest an exception for a noisy rule and then prove with the attack test that the rule still works.
 
-The need is real, but [rsigma](https://rsigma.io/guide/rule-tuning/) (`rsigma rule tune`, free, MIT licence) already suggests a filter and checks that given attacks are still found. Both got the same events: 10 rules, harmless jobs of two accounts as noise, one run of each attack. The later jobs and the other runs were kept back ([script](checks-0.5/quiet_tune.py), [answers](checks-0.5/quiet-results.txt)).
+The need is real, but [rsigma](https://rsigma.io/guide/rule-tuning/) (`rsigma rule tune`, free, MIT licence) already suggests a filter and checks that given attacks are still found. Both got the same events: 10 rules, harmless jobs of two accounts as noise, one run of each attack. The later jobs and the other runs were kept back ([answers](checks-0.5/quiet-results.txt)).
 
 | | Prototype | rsigma 0.31.0 |
 |---|---|---|
