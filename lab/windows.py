@@ -97,8 +97,20 @@ def connections(folder):
     return False
 
 
-def configure(config):
+def configure(config, programs):
+    """Gives Sysmon other settings, and waits until they count. It can still record
+    a program that starts right after the command has ended."""
     sh(str(pathlib.Path(os.environ["SystemRoot"], "System32", "Sysmon.exe")), "-c", str(config))
+    agreed = 0
+    for _ in range(20):
+        mark = "lab" + secrets.token_hex(8)
+        sh("cmd.exe", "/c", "rem", mark)
+        time.sleep(2)
+        seen = mark in sh("wevtutil.exe", "qe", "Microsoft-Windows-Sysmon/Operational", "/q:*[System[(EventID=1)]]", "/c:200", "/rd:true", "/f:text").stdout
+        agreed = agreed + 1 if seen == programs else 0
+        if agreed == 2:
+            return
+    raise SystemExit("Sysmon does not follow its new settings")
 
 
 def up(folder):
@@ -222,14 +234,14 @@ def main(folder, approved=None):
     blind = folder / "blind.xml"
     text = SYSMON.replace('<ProcessCreate onmatch="exclude"/>', '<ProcessCreate onmatch="include"/>')
     blind.write_text(text.replace("ProveFire</TargetFilename>", "nothing-has-this-name</TargetFilename>"))
-    configure(blind)
+    configure(blind, programs=False)
     one(suite, "Sysmon leaves out programs and files", "recorded", "pf-ok")
     blind.write_text(text)
-    configure(blind)
+    configure(blind, programs=False)
     one(suite, "Sysmon leaves out programs", "parsed", "pf-ok")
     look = suite.run("blind-spots", [("placeholder-windows", "pf-ok")])["machines"][0]
     expect("blind spots, Sysmon leaves out programs", "partly", look["state"], look["detail"])
-    configure(folder / "sysmon.xml")
+    configure(folder / "sysmon.xml", programs=True)
     one(suite, "everything works again", "detected", "pf-ok")
     if approved:
         packs(folder, faults, lab_rule, pathlib.Path(approved))
